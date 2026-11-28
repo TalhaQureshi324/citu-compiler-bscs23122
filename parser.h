@@ -34,17 +34,17 @@ static void addProd(const string& lhs, vector<string> rhs) {
     NONTERMS.insert(lhs);
 }
 
-static vector<string> setT() {
+static vector<string> setD() {
     vector<string> v;
     v.push_back("int16"); v.push_back("int32"); v.push_back("uint16"); v.push_back("uint32");
-    v.push_back("char"); v.push_back("object");
+    v.push_back("char");
     return v;
 }
 static vector<string> setS() {
-    vector<string> v = setT();
-    v.push_back("ID"); v.push_back("this"); v.push_back("jabtak"); v.push_back("for");
-    v.push_back("agr"); v.push_back("shuru"); v.push_back("return"); v.push_back("break");
-    v.push_back("continue"); v.push_back("print");
+    vector<string> v = setD();
+    v.push_back("ID"); v.push_back("agr"); v.push_back("break"); v.push_back("continue");
+    v.push_back("for"); v.push_back("jabtak"); v.push_back("object"); v.push_back("print");
+    v.push_back("shuru"); v.push_back("switch");
     return v;
 }
 static vector<string> setQ() {
@@ -54,8 +54,7 @@ static vector<string> setQ() {
 }
 static vector<string> setO() {
     vector<string> v;
-    v.push_back("ID"); v.push_back("this"); v.push_back("INT_LIT"); v.push_back("CHAR_LIT");
-    v.push_back("("); v.push_back("new");
+    v.push_back("("); v.push_back("CHAR_LIT"); v.push_back("ID"); v.push_back("INT_LIT");
     return v;
 }
 static vector<string> setE() {
@@ -71,13 +70,12 @@ static vector<string> setR() {
 }
 static vector<string> setX() {
     vector<string> v = setQ();
-    v.push_back(")"); v.push_back(","); v.push_back(";");
+    v.push_back(")"); v.push_back(";");
     return v;
 }
 static vector<string> setA() {
     vector<string> v = setX();
-    v.push_back("or");
-    v.push_back("and");
+    v.push_back("and"); v.push_back("or");
     return v;
 }
 static vector<string> setB() {
@@ -103,44 +101,36 @@ static void initGrammar() {
     addProd("PROGRAM", {"CLASSES", "SLIST", "EOF"});
     addProd("CLASSES", {"CLASS", "CLASSES"});
     addProd("CLASSES", {});
-    addProd("CLASS", {"class", "ID", "BASE", "CST_CLASS"});
+    addProd("CLASS", {"class", "ID", "BASE", "shuru", "FIELDS", "khtm"});
     addProd("BASE", {"extends", "ID"});
     addProd("BASE", {});
-    addProd("CST_CLASS", {"shuru", "MEMBERS", "khtm"});
-    addProd("MEMBERS", {"MEMBER", "MEMBERS"});
-    addProd("MEMBERS", {});
-    addProd("MEMBER", {"TYPE", "ID"});
-    addProd("MEMBER", {"method", "TYPE", "ID", "(", "PARAMS", ")", "CST"});
+    addProd("FIELDS", {"FIELD", "FIELDS"});
+    addProd("FIELDS", {});
+    addProd("FIELD", {"TYPE", "ID"});
+    addProd("SLIST", {"ST", "SLIST"});
+    addProd("SLIST", {});
+    addProd("ST", {"DS"});
+    addProd("ST", {"OD"});
+    addProd("ST", {"AS"});
+    addProd("ST", {"WS"});
+    addProd("ST", {"FS"});
+    addProd("ST", {"IS"});
+    addProd("ST", {"SW"});
+    addProd("ST", {"BS"});
+    addProd("ST", {"CS"});
+    addProd("ST", {"PS"});
+    addProd("ST", {"CST"});
+    addProd("DS", {"TYPE", "ID"});
+    addProd("OD", {"object", "ID", "ID"});
     addProd("TYPE", {"int16"});
     addProd("TYPE", {"int32"});
     addProd("TYPE", {"uint16"});
     addProd("TYPE", {"uint32"});
     addProd("TYPE", {"char"});
-    addProd("TYPE", {"object", "ID"});
-    addProd("PARAMS", {"TYPE", "ID", "PARAM_TAIL"});
-    addProd("PARAMS", {});
-    addProd("PARAM_TAIL", {",", "TYPE", "ID", "PARAM_TAIL"});
-    addProd("PARAM_TAIL", {});
-    addProd("SLIST", {"ST", "SLIST"});
-    addProd("SLIST", {});
-    addProd("ST", {"DS"});
-    addProd("ST", {"AS"});
-    addProd("ST", {"WS"});
-    addProd("ST", {"FS"});
-    addProd("ST", {"IS"});
-    addProd("ST", {"CST"});
-    addProd("ST", {"RS"});
-    addProd("ST", {"BS"});
-    addProd("ST", {"CS"});
-    addProd("ST", {"PS"});
-    addProd("DS", {"TYPE", "ID"});
-    addProd("AS", {"TARGET", "medalo", "EX"});
-    addProd("TARGET", {"ROOT", "PATH"});
-    addProd("ROOT", {"ID"});
-    addProd("ROOT", {"this"});
-    addProd("PATH", {".", "ID", "PATH"});
-    addProd("PATH", {});
-    addProd("PS", {"print", "EX"});
+    addProd("AS", {"REF", "medalo", "EX"});
+    addProd("REF", {"ID", "REF_TAIL"});
+    addProd("REF_TAIL", {".", "ID"});
+    addProd("REF_TAIL", {});
     addProd("CST", {"shuru", "SLIST", "khtm"});
     addProd("WS", {"jabtak", "(", "EX", ")", "CST"});
     addProd("FS", {"for", "(", "AS", ";", "EX", ";", "AS", ")", "CST"});
@@ -148,11 +138,16 @@ static void initGrammar() {
     addProd("IT", {"wrna", "(", "EX", ")", "CST", "IT"});
     addProd("IT", {"wrna_phir", "CST"});
     addProd("IT", {});
-    addProd("RS", {"return", "EX"});
+    addProd("SW", {"switch", "(", "EX", ")", "shuru", "CASES", "DEFAULT_OPT", "khtm"});
+    addProd("CASES", {"CASE", "CASES"});
+    addProd("CASES", {});
+    addProd("CASE", {"case", "INT_LIT", ":", "CST"});
+    addProd("DEFAULT_OPT", {"default", ":", "CST"});
+    addProd("DEFAULT_OPT", {});
     addProd("BS", {"break"});
     addProd("CS", {"continue"});
-    addProd("EX", {"OR_EXPR"});
-    addProd("OR_EXPR", {"AND_EXPR", "OR_TAIL"});
+    addProd("PS", {"print", "(", "EX", ")"});
+    addProd("EX", {"AND_EXPR", "OR_TAIL"});
     addProd("OR_TAIL", {"or", "AND_EXPR", "OR_TAIL"});
     addProd("OR_TAIL", {});
     addProd("AND_EXPR", {"REL_EXPR", "AND_TAIL"});
@@ -177,26 +172,15 @@ static void initGrammar() {
     addProd("TERM_TAIL", {});
     addProd("UNARY", {"-", "UNARY"});
     addProd("UNARY", {"not", "UNARY"});
-    addProd("UNARY", {"PRIMARY"});
-    addProd("PRIMARY", {"ATOM", "POST"});
-    addProd("ATOM", {"ID"});
-    addProd("ATOM", {"this"});
+    addProd("UNARY", {"ATOM"});
+    addProd("ATOM", {"REF"});
     addProd("ATOM", {"INT_LIT"});
     addProd("ATOM", {"CHAR_LIT"});
     addProd("ATOM", {"(", "EX", ")"});
-    addProd("ATOM", {"new", "ID", "(", ")"});
-    addProd("POST", {".", "ID", "CALL_OPT", "POST"});
-    addProd("POST", {});
-    addProd("CALL_OPT", {"(", "ARGS", ")"});
-    addProd("CALL_OPT", {});
-    addProd("ARGS", {"EX", "ARG_TAIL"});
-    addProd("ARGS", {});
-    addProd("ARG_TAIL", {",", "EX", "ARG_TAIL"});
-    addProd("ARG_TAIL", {});
 
     vector<string> S = setS();
     vector<string> Q = setQ();
-    vector<string> T = setT();
+    vector<string> D = setD();
     vector<string> O = setO();
     vector<string> E = setE();
     vector<string> R = setR();
@@ -208,27 +192,26 @@ static void initGrammar() {
     Cset.push_back("+");
     Cset.push_back("-");
     vector<string> shuruOnly; shuruOnly.push_back("shuru");
-    vector<string> idThis; idThis.push_back("ID"); idThis.push_back("this");
     vector<string> classOnly; classOnly.push_back("class");
     vector<string> extendsOnly; extendsOnly.push_back("extends");
-    vector<string> methodOnly; methodOnly.push_back("method");
+    vector<string> objectOnly; objectOnly.push_back("object");
     vector<string> khtmOnly; khtmOnly.push_back("khtm");
-    vector<string> rparOnly; rparOnly.push_back(")");
-    vector<string> commaOnly; commaOnly.push_back(",");
-    vector<string> dotOnly; dotOnly.push_back(".");
-    vector<string> medaloOnly; medaloOnly.push_back("medalo");
     vector<string> eofKhtm; eofKhtm.push_back("EOF"); eofKhtm.push_back("khtm");
     vector<string> idOnly; idOnly.push_back("ID");
-    vector<string> thisOnly; thisOnly.push_back("this");
-    vector<string> printOnly; printOnly.push_back("print");
+    vector<string> dotOnly; dotOnly.push_back(".");
+    vector<string> Umedalo; Umedalo = U; Umedalo.push_back("medalo");
     vector<string> jabtakOnly; jabtakOnly.push_back("jabtak");
     vector<string> forOnly; forOnly.push_back("for");
     vector<string> agrOnly; agrOnly.push_back("agr");
-    vector<string> returnOnly; returnOnly.push_back("return");
+    vector<string> switchOnly; switchOnly.push_back("switch");
     vector<string> breakOnly; breakOnly.push_back("break");
     vector<string> continueOnly; continueOnly.push_back("continue");
+    vector<string> printOnly; printOnly.push_back("print");
     vector<string> wrnaOnly; wrnaOnly.push_back("wrna");
     vector<string> wrnaPhirOnly; wrnaPhirOnly.push_back("wrna_phir");
+    vector<string> caseOnly; caseOnly.push_back("case");
+    vector<string> defaultKhtm; defaultKhtm.push_back("default"); defaultKhtm.push_back("khtm");
+    vector<string> defaultOnly; defaultOnly.push_back("default");
     vector<string> orOnly; orOnly.push_back("or");
     vector<string> Xor; Xor = X; Xor.push_back("or");
     vector<string> andOnly; andOnly.push_back("and");
@@ -236,12 +219,14 @@ static void initGrammar() {
     vector<string> minusOnly; minusOnly.push_back("-");
     vector<string> starOnly; starOnly.push_back("*");
     vector<string> slashOnly; slashOnly.push_back("/");
-    vector<string> dotU; dotU.push_back("."); 
-    vector<string> Udot; Udot = U; Udot.push_back(".");
     vector<string> lparOnly; lparOnly.push_back("(");
     vector<string> intLitOnly; intLitOnly.push_back("INT_LIT");
     vector<string> charLitOnly; charLitOnly.push_back("CHAR_LIT");
-    vector<string> newOnly; newOnly.push_back("new");
+    vector<string> t16; t16.push_back("int16");
+    vector<string> t32; t32.push_back("int32");
+    vector<string> tu16; tu16.push_back("uint16");
+    vector<string> tu32; tu32.push_back("uint32");
+    vector<string> tch; tch.push_back("char");
 
     S.push_back("class"); S.push_back("EOF");
     addRow("PROGRAM", S, 1);
@@ -252,94 +237,79 @@ static void initGrammar() {
     addRow("CLASS", classOnly, 4);
     addRow("BASE", extendsOnly, 5);
     addRow("BASE", shuruOnly, 6);
-    addRow("CST_CLASS", shuruOnly, 7);
-    vector<string> Tm = T; Tm.push_back("method");
-    addRow("MEMBERS", Tm, 8);
-    addRow("MEMBERS", khtmOnly, 9);
-    addRow("MEMBER", T, 10);
-    addRow("MEMBER", methodOnly, 11);
-    addRow("TYPE", {"int16"}, 12);
-    addRow("TYPE", {"int32"}, 13);
-    addRow("TYPE", {"uint16"}, 14);
-    addRow("TYPE", {"uint32"}, 15);
-    addRow("TYPE", {"char"}, 16);
-    addRow("TYPE", {"object"}, 17);
-    addRow("PARAMS", T, 18);
-    addRow("PARAMS", rparOnly, 19);
-    addRow("PARAM_TAIL", commaOnly, 20);
-    addRow("PARAM_TAIL", rparOnly, 21);
-    addRow("SLIST", setS(), 22);
-    addRow("SLIST", eofKhtm, 23);
-    addRow("ST", T, 24);
-    addRow("ST", idThis, 25);
-    addRow("ST", jabtakOnly, 26);
-    addRow("ST", forOnly, 27);
-    addRow("ST", agrOnly, 28);
-    addRow("ST", shuruOnly, 29);
-    addRow("ST", returnOnly, 30);
-    addRow("ST", breakOnly, 31);
-    addRow("ST", continueOnly, 32);
-    addRow("ST", printOnly, 33);
-    addRow("DS", T, 34);
-    addRow("AS", idThis, 35);
-    addRow("TARGET", idThis, 36);
-    addRow("ROOT", idOnly, 37);
-    addRow("ROOT", thisOnly, 38);
-    addRow("PATH", dotOnly, 39);
-    addRow("PATH", medaloOnly, 40);
-    addRow("PS", printOnly, 41);
-    addRow("CST", shuruOnly, 42);
-    addRow("WS", jabtakOnly, 43);
-    addRow("FS", forOnly, 44);
-    addRow("IS", agrOnly, 45);
-    addRow("IT", wrnaOnly, 46);
-    addRow("IT", wrnaPhirOnly, 47);
-    addRow("IT", Q, 48);
-    addRow("RS", returnOnly, 49);
-    addRow("BS", breakOnly, 50);
-    addRow("CS", continueOnly, 51);
-    addRow("EX", E, 52);
-    addRow("OR_EXPR", E, 53);
-    addRow("OR_TAIL", orOnly, 54);
-    addRow("OR_TAIL", X, 55);
-    addRow("AND_EXPR", E, 56);
-    addRow("AND_TAIL", andOnly, 57);
-    addRow("AND_TAIL", Xor, 58);
-    addRow("REL_EXPR", E, 59);
-    addRow("REL_TAIL", R, 60);
-    addRow("REL_TAIL", A, 61);
-    addRow("REL", {"="}, 62);
-    addRow("REL", {"!="}, 63);
-    addRow("REL", {"<"}, 64);
-    addRow("REL", {"<="}, 65);
-    addRow("REL", {">"}, 66);
-    addRow("REL", {">="}, 67);
-    addRow("ADD", E, 68);
-    addRow("ADD_TAIL", plusOnly, 69);
-    addRow("ADD_TAIL", minusOnly, 70);
-    addRow("ADD_TAIL", B, 71);
-    addRow("TERM", E, 72);
-    addRow("TERM_TAIL", starOnly, 73);
-    addRow("TERM_TAIL", slashOnly, 74);
-    addRow("TERM_TAIL", Cset, 75);
-    addRow("UNARY", minusOnly, 76);
-    addRow("UNARY", {"not"}, 77);
-    addRow("UNARY", O, 78);
-    addRow("PRIMARY", O, 79);
-    addRow("ATOM", idOnly, 80);
-    addRow("ATOM", thisOnly, 81);
-    addRow("ATOM", intLitOnly, 82);
-    addRow("ATOM", charLitOnly, 83);
-    addRow("ATOM", lparOnly, 84);
-    addRow("ATOM", newOnly, 85);
-    addRow("POST", dotOnly, 86);
-    addRow("POST", U, 87);
-    addRow("CALL_OPT", lparOnly, 88);
-    addRow("CALL_OPT", Udot, 89);
-    addRow("ARGS", E, 90);
-    addRow("ARGS", rparOnly, 91);
-    addRow("ARG_TAIL", commaOnly, 92);
-    addRow("ARG_TAIL", rparOnly, 93);
+    addRow("FIELDS", D, 7);
+    addRow("FIELDS", khtmOnly, 8);
+    addRow("FIELD", D, 9);
+    addRow("SLIST", setS(), 10);
+    addRow("SLIST", eofKhtm, 11);
+    addRow("ST", D, 12);
+    addRow("ST", objectOnly, 13);
+    addRow("ST", idOnly, 14);
+    addRow("ST", jabtakOnly, 15);
+    addRow("ST", forOnly, 16);
+    addRow("ST", agrOnly, 17);
+    addRow("ST", switchOnly, 18);
+    addRow("ST", breakOnly, 19);
+    addRow("ST", continueOnly, 20);
+    addRow("ST", printOnly, 21);
+    addRow("ST", shuruOnly, 22);
+    addRow("DS", D, 23);
+    addRow("OD", objectOnly, 24);
+    addRow("TYPE", t16, 25);
+    addRow("TYPE", t32, 26);
+    addRow("TYPE", tu16, 27);
+    addRow("TYPE", tu32, 28);
+    addRow("TYPE", tch, 29);
+    addRow("AS", idOnly, 30);
+    addRow("REF", idOnly, 31);
+    addRow("REF_TAIL", dotOnly, 32);
+    addRow("REF_TAIL", Umedalo, 33);
+    addRow("CST", shuruOnly, 34);
+    addRow("WS", jabtakOnly, 35);
+    addRow("FS", forOnly, 36);
+    addRow("IS", agrOnly, 37);
+    addRow("IT", wrnaOnly, 38);
+    addRow("IT", wrnaPhirOnly, 39);
+    addRow("IT", Q, 40);
+    addRow("SW", switchOnly, 41);
+    addRow("CASES", caseOnly, 42);
+    addRow("CASES", defaultKhtm, 43);
+    addRow("CASE", caseOnly, 44);
+    addRow("DEFAULT_OPT", defaultOnly, 45);
+    addRow("DEFAULT_OPT", khtmOnly, 46);
+    addRow("BS", breakOnly, 47);
+    addRow("CS", continueOnly, 48);
+    addRow("PS", printOnly, 49);
+    addRow("EX", E, 50);
+    addRow("OR_TAIL", orOnly, 51);
+    addRow("OR_TAIL", X, 52);
+    addRow("AND_EXPR", E, 53);
+    addRow("AND_TAIL", andOnly, 54);
+    addRow("AND_TAIL", Xor, 55);
+    addRow("REL_EXPR", E, 56);
+    addRow("REL_TAIL", R, 57);
+    addRow("REL_TAIL", A, 58);
+    addRow("REL", {"="}, 59);
+    addRow("REL", {"!="}, 60);
+    addRow("REL", {"<"}, 61);
+    addRow("REL", {"<="}, 62);
+    addRow("REL", {">"}, 63);
+    addRow("REL", {">="}, 64);
+    addRow("ADD", E, 65);
+    addRow("ADD_TAIL", plusOnly, 66);
+    addRow("ADD_TAIL", minusOnly, 67);
+    addRow("ADD_TAIL", B, 68);
+    addRow("TERM", E, 69);
+    addRow("TERM_TAIL", starOnly, 70);
+    addRow("TERM_TAIL", slashOnly, 71);
+    addRow("TERM_TAIL", Cset, 72);
+    addRow("UNARY", minusOnly, 73);
+    addRow("UNARY", {"not"}, 74);
+    addRow("UNARY", O, 75);
+    addRow("ATOM", idOnly, 76);
+    addRow("ATOM", intLitOnly, 77);
+    addRow("ATOM", charLitOnly, 78);
+    addRow("ATOM", lparOnly, 79);
 }
 
 static PNode* parseTokens(vector<Token>& tokens, string& error, int& errLine, int& errCol) {
@@ -403,14 +373,25 @@ static PNode* parseTokens(vector<Token>& tokens, string& error, int& errLine, in
 }
 
 static string convType(PNode* p) {
-    PNode* first = p->kids[0];
-    if (first->sym == "object") return "object:" + p->kids[1]->lex;
-    return first->sym;
+    return p->kids[0]->sym;
 }
 
 static Node* convBlock(PNode* p);
 static Node* convEx(PNode* p);
 static Node* convSt(PNode* p);
+
+static Node* convRef(PNode* p) {
+    string name = p->kids[0]->lex;
+    if (p->kids[1]->kids[0]->sym == "EPS") {
+        Node* n = new Node("Var", name);
+        n->line = p->kids[0]->line;
+        return n;
+    }
+    Node* n = new Node("Member", name);
+    n->type = p->kids[1]->kids[1]->lex;
+    n->line = p->kids[0]->line;
+    return n;
+}
 
 static vector<Node*> convSlist(PNode* p) {
     vector<Node*> out;
@@ -421,60 +402,13 @@ static vector<Node*> convSlist(PNode* p) {
     return out;
 }
 
-static Node* convTarget(PNode* p) {
-    PNode* root = p->kids[0];
-    Node* n;
-    if (root->kids[0]->sym == "ID") n = new Node("Var", root->kids[0]->lex);
-    else n = new Node("This");
-    n->line = root->kids[0]->line;
-    PNode* path = p->kids[1];
-    while (path->kids[0]->sym != "EPS") {
-        Node* fa = new Node("FieldAccess", path->kids[1]->lex);
-        fa->line = path->kids[1]->line;
-        fa->kids.push_back(n);
-        n = fa;
-        path = path->kids[2];
-    }
-    return n;
-}
-
-static vector<Node*> convParams(PNode* p) {
-    vector<Node*> out;
-    if (p->kids[0]->sym == "EPS") return out;
-    Node* param = new Node("Param", p->kids[1]->lex);
-    param->type = convType(p->kids[0]);
-    param->line = p->kids[1]->line;
-    out.push_back(param);
-    PNode* tail = p->kids[2];
-    while (tail->kids[0]->sym != "EPS") {
-        Node* p2 = new Node("Param", tail->kids[2]->lex);
-        p2->type = convType(tail->kids[1]);
-        p2->line = tail->kids[2]->line;
-        out.push_back(p2);
-        tail = tail->kids[3];
-    }
-    return out;
-}
-
-static vector<Node*> convMembers(PNode* p) {
+static vector<Node*> convFields(PNode* p) {
     vector<Node*> out;
     while (p->kids[0]->sym != "EPS") {
-        PNode* m = p->kids[0];
-        if (m->kids[0]->sym == "TYPE") {
-            Node* f = new Node("Field", m->kids[1]->lex);
-            f->type = convType(m->kids[0]);
-            f->line = m->kids[1]->line;
-            out.push_back(f);
-        }
-        else {
-            Node* meth = new Node("Method", m->kids[2]->lex);
-            meth->type = convType(m->kids[1]);
-            meth->line = m->kids[2]->line;
-            vector<Node*> params = convParams(m->kids[4]);
-            for (int i = 0; i < (int)params.size(); i++) meth->kids.push_back(params[i]);
-            meth->kids.push_back(convBlock(m->kids[6]));
-            out.push_back(meth);
-        }
+        Node* f = new Node("Field", p->kids[0]->kids[1]->lex);
+        f->type = convType(p->kids[0]->kids[0]);
+        f->line = p->kids[0]->kids[1]->line;
+        out.push_back(f);
         p = p->kids[1];
     }
     return out;
@@ -485,8 +419,7 @@ static Node* convClass(PNode* p) {
     c->line = p->kids[1]->line;
     PNode* base = p->kids[2];
     if (base->kids[0]->sym != "EPS") c->type = base->kids[1]->lex;
-    PNode* mem = p->kids[3]->kids[1];
-    c->kids = convMembers(mem);
+    c->kids = convFields(p->kids[4]);
     return c;
 }
 
@@ -501,16 +434,7 @@ static vector<Node*> convClasses(PNode* p) {
 
 static Node* convAtom(PNode* p) {
     PNode* a = p->kids[0];
-    if (a->sym == "ID") {
-        Node* n = new Node("Var", a->lex);
-        n->line = a->line;
-        return n;
-    }
-    if (a->sym == "this") {
-        Node* n = new Node("This");
-        n->line = a->line;
-        return n;
-    }
+    if (a->sym == "REF") return convRef(a);
     if (a->sym == "INT_LIT") {
         Node* n = new Node("Int", a->lex);
         n->line = a->line;
@@ -521,41 +445,7 @@ static Node* convAtom(PNode* p) {
         n->line = a->line;
         return n;
     }
-    if (a->sym == "(") return convEx(p->kids[1]);
-    Node* n = new Node("New", p->kids[1]->lex);
-    n->line = a->line;
-    return n;
-}
-
-static Node* convPrimary(PNode* p) {
-    Node* n = convAtom(p->kids[0]);
-    PNode* post = p->kids[1];
-    while (post->kids[0]->sym != "EPS") {
-        PNode* callOpt = post->kids[2];
-        if (callOpt->kids[0]->sym != "EPS") {
-            Node* c = new Node("Call", post->kids[1]->lex);
-            c->line = post->kids[1]->line;
-            c->kids.push_back(n);
-            PNode* args = callOpt->kids[1];
-            if (args->kids[0]->sym != "EPS") {
-                c->kids.push_back(convEx(args->kids[0]));
-                PNode* tail = args->kids[1];
-                while (tail->kids[0]->sym != "EPS") {
-                    c->kids.push_back(convEx(tail->kids[1]));
-                    tail = tail->kids[2];
-                }
-            }
-            n = c;
-        }
-        else {
-            Node* fa = new Node("FieldAccess", post->kids[1]->lex);
-            fa->line = post->kids[1]->line;
-            fa->kids.push_back(n);
-            n = fa;
-        }
-        post = post->kids[3];
-    }
-    return n;
+    return convEx(p->kids[1]);
 }
 
 static Node* convUnary(PNode* p) {
@@ -571,7 +461,7 @@ static Node* convUnary(PNode* p) {
         n->kids.push_back(convUnary(p->kids[1]));
         return n;
     }
-    return convPrimary(p->kids[0]);
+    return convAtom(p->kids[0]);
 }
 
 static Node* convTerm(PNode* p) {
@@ -629,7 +519,7 @@ static Node* convAndExpr(PNode* p) {
     return n;
 }
 
-static Node* convOrExpr(PNode* p) {
+static Node* convEx(PNode* p) {
     Node* n = convAndExpr(p->kids[0]);
     PNode* tail = p->kids[1];
     while (tail->kids[0]->sym != "EPS") {
@@ -643,10 +533,6 @@ static Node* convOrExpr(PNode* p) {
     return n;
 }
 
-static Node* convEx(PNode* p) {
-    return convOrExpr(p->kids[0]);
-}
-
 static Node* convSt(PNode* p) {
     PNode* s = p->kids[0];
     if (s->sym == "DS") {
@@ -655,10 +541,16 @@ static Node* convSt(PNode* p) {
         d->line = s->kids[1]->line;
         return d;
     }
+    if (s->sym == "OD") {
+        Node* o = new Node("ObjectDecl", s->kids[2]->lex);
+        o->type = s->kids[1]->lex;
+        o->line = s->kids[2]->line;
+        return o;
+    }
     if (s->sym == "AS") {
         Node* a = new Node("Assign");
-        a->line = s->kids[0]->kids[0]->kids[0]->line;
-        a->kids.push_back(convTarget(s->kids[0]));
+        a->line = s->kids[0]->kids[0]->line;
+        a->kids.push_back(convRef(s->kids[0]));
         a->kids.push_back(convEx(s->kids[2]));
         return a;
     }
@@ -673,10 +565,10 @@ static Node* convSt(PNode* p) {
         Node* f = new Node("For");
         f->line = s->kids[0]->line;
         Node* init = new Node("Assign");
-        init->kids.push_back(convTarget(s->kids[2]->kids[0]));
+        init->kids.push_back(convRef(s->kids[2]->kids[0]));
         init->kids.push_back(convEx(s->kids[2]->kids[2]));
         Node* update = new Node("Assign");
-        update->kids.push_back(convTarget(s->kids[6]->kids[0]));
+        update->kids.push_back(convRef(s->kids[6]->kids[0]));
         update->kids.push_back(convEx(s->kids[6]->kids[2]));
         f->kids.push_back(init);
         f->kids.push_back(convEx(s->kids[4]));
@@ -709,12 +601,27 @@ static Node* convSt(PNode* p) {
         if (elseB != NULL) ifn->kids.push_back(elseB);
         return ifn;
     }
-    if (s->sym == "CST") return convBlock(s);
-    if (s->sym == "RS") {
-        Node* r = new Node("Return");
-        r->line = s->kids[0]->line;
-        r->kids.push_back(convEx(s->kids[1]));
-        return r;
+    if (s->sym == "SW") {
+        Node* sw = new Node("Switch");
+        sw->line = s->kids[0]->line;
+        sw->kids.push_back(convEx(s->kids[2]));
+        PNode* cases = s->kids[5];
+        while (cases->kids[0]->sym != "EPS") {
+            PNode* c = cases->kids[0];
+            Node* cn = new Node("Case");
+            cn->line = c->kids[0]->line;
+            Node* val = new Node("Int", c->kids[1]->lex);
+            val->line = c->kids[1]->line;
+            cn->kids.push_back(val);
+            cn->kids.push_back(convBlock(c->kids[3]));
+            sw->kids.push_back(cn);
+            cases = cases->kids[1];
+        }
+        PNode* dopt = s->kids[6];
+        if (dopt->kids[0]->sym != "EPS") {
+            sw->kids.push_back(convBlock(dopt->kids[2]));
+        }
+        return sw;
     }
     if (s->sym == "BS") {
         Node* b = new Node("Break");
@@ -726,10 +633,13 @@ static Node* convSt(PNode* p) {
         c->line = s->kids[0]->line;
         return c;
     }
-    Node* pr = new Node("Print");
-    pr->line = s->kids[0]->line;
-    pr->kids.push_back(convEx(s->kids[1]));
-    return pr;
+    if (s->sym == "PS") {
+        Node* pr = new Node("Print");
+        pr->line = s->kids[0]->line;
+        pr->kids.push_back(convEx(s->kids[2]));
+        return pr;
+    }
+    return convBlock(s);
 }
 
 static Node* convBlock(PNode* p) {
@@ -750,15 +660,18 @@ static Node* buildAst(PNode* root) {
 static void printAst(Node* n, int depth) {
     for (int i = 0; i < depth; i++) cout << "  ";
     cout << n->kind;
-    if (n->kind == "Field" || n->kind == "Decl" || n->kind == "Param" || n->kind == "Method") {
+    if (n->kind == "Field" || n->kind == "Decl") {
+        cout << " " << n->text << " : " << n->type;
+    }
+    else if (n->kind == "ObjectDecl") {
         cout << " " << n->text << " : " << n->type;
     }
     else if (n->kind == "Class") {
         cout << " " << n->text;
         if (n->type != "") cout << " extends " << n->type;
     }
-    else if (n->kind == "FieldAccess" || n->kind == "Call" || n->kind == "New") {
-        cout << " " << n->text;
+    else if (n->kind == "Member") {
+        cout << " " << n->text << "." << n->type;
     }
     else if (n->text != "") {
         cout << " " << n->text;
@@ -767,11 +680,6 @@ static void printAst(Node* n, int depth) {
     for (int i = 0; i < (int)n->kids.size(); i++) {
         printAst(n->kids[i], depth + 1);
     }
-}
-
-static void freeAst(Node* n) {
-    for (int i = 0; i < (int)n->kids.size(); i++) freeAst(n->kids[i]);
-    delete n;
 }
 
 #endif

@@ -20,10 +20,9 @@ bool isDigit(char c) { return c >= '0' && c <= '9'; }
 bool isCituKeyword(const string& word) {
     static const string keywords[] = {
         "int16", "int32", "uint16", "uint32", "char",
-        "jabtak", "for", "agr", "wrna", "wrna_phir", "break", "continue",
-        "shuru", "khtm", "medalo",
-        "class", "extends", "object", "method", "new", "this", "return",
-        "and", "or", "not", "print"
+        "class", "extends", "object",
+        "jabtak", "for", "agr", "wrna", "wrna_phir", "switch", "case", "default", "break", "continue",
+        "medalo", "shuru", "khtm", "print", "and", "or", "not"
     };
     int n = sizeof(keywords) / sizeof(keywords[0]);
     for (int i = 0; i < n; i++) {
@@ -199,7 +198,7 @@ vector<Token> tokenize(const string& code, string& error) {
             col++;
             continue;
         }
-        if (c == '(' || c == ')' || c == '.' || c == ',' || c == ';') {
+        if (c == '(' || c == ')' || c == '.' || c == ';' || c == ':') {
             string op(1, c);
             tokens.push_back({index++, op, op, sl, sc});
             i++;

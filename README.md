@@ -1,21 +1,17 @@
-# Citu Compiler — Phase 3 (Lexer, Parser, Semantic Analyzer)
+# Citu Compiler — Lexer, Parser and Semantic Analyzer
 
-Citu is a Roman Urdu-inspired, statically typed language with structured control flow and object-oriented features. This repository contains the Phase 3 implementation of the front end, written entirely in C++ with rule and condition based code (no libraries, no generated code).
+Citu is a Roman Urdu-inspired, statically typed language with structured control flow, fixed-layout classes with single field inheritance, switch/case selection and simple output. This repository contains the complete front end, written entirely in C++ with rule and condition based code (no libraries, no generated code).
 
-The grammar implemented here is the one specified in `Citu_Phase1_BSCS23122.docx` (91 productions), extended with one additional statement so programs can show output:
-
-```
-print EX
-```
+Everything follows the language specification in `Citu_Phase1_BSCS23122.docx`: a 79-production LL(1) grammar (39 nonterminals, 44 terminals including EOF, 333 predictive-table cells), its lexical rules and its semantic rules. Excluded by the spec and therefore rejected here: methods, dynamic allocation, aliasing, whole-object assignment, multiple inheritance, arrays, strings, floating point and input.
 
 ## Files
 
-- `lexer.h` — token definition and the scanner (keywords, identifiers, integer and character literals, operators, punctuation, `//` comments, line/column tracking). Rejects `==`, `++`, `--`, malformed numeric tokens such as `12abc`, and invalid character escapes.
-- `lexer.cpp` — standalone lexical analyzer. Prints the full token table.
-- `parser.h` — AST definition, the complete LL(1) grammar (93 numbered productions), the predictive lookup table, the table-driven stack parser, and parse tree to AST conversion.
-- `parser.cpp` — standalone syntax analyzer. Prints the AST on success.
-- `semantic_analyzer.cpp` — full Phase 3 semantic analysis: class hierarchy construction (inheritance, field layout, virtual slots, override checks), scoped symbol table, type checking with internal exact-integer semantics, context checks, definite assignment analysis and return coverage.
-- `program1.citu`, `program2.citu`, `program3.citu` — the three example programs (loops and conditions, classes and objects, inheritance and polymorphism).
+- `lexer.h` — token definition and the scanner: keywords, identifiers, integer and character literals, operators, separators `( ) ; . :`, `//` comments and 1-based line/column tracking. Rejects `==`, `++`, `--`, malformed numeric tokens such as `12abc`, invalid character escapes and unsupported characters.
+- `lexer.cpp` — standalone lexical analyzer. Prints the full token table and stops at the first lexical error.
+- `parser.h` — AST definition, the complete 79-production grammar, the LL(1) predictive lookup table, the table-driven stack parser and parse tree to AST conversion. Member access is a single level only (`room.width`), so chained access such as `a.b.c` is a syntax error.
+- `parser.cpp` — standalone syntax analyzer. Prints the AST on success and stops at the first syntax error.
+- `semantic_analyzer.cpp` — full semantic analysis: class table with parent-first field flattening, scoped symbol table, object declarations bound to scalar field slots, exact-integer type checking, definite initialization tracking by slot ID, switch validation and print type checking.
+- `program1.citu`, `program2.citu`, `program3.citu` — the three specification example programs (classes and inheritance, loops and conditions, switch with break/continue and print).
 
 ## How to build
 
@@ -35,30 +31,34 @@ parser.exe program2.citu
 semantic_analyzer.exe program3.citu
 ```
 
-Each tool stops at the first lexical or syntax error. The semantic analyzer prints the symbol table, the class table (flattened fields with offsets and vtables with virtual slots) and all diagnostics, then reports whether analysis passed.
+The semantic analyzer prints the symbol table (kinds: scalar, object, field — object entries have no slot, fields are owned by their object), the class table with flattened field offsets, and all diagnostics, then reports whether analysis passed.
 
 ## What the semantic analyzer checks
 
-- Class names unique; parent must exist; inheritance cycles rejected; parents processed before children.
-- Flattened field slots (inherited offsets unchanged); duplicate members and field hiding rejected; overrides must match the inherited signature and reuse the virtual slot.
-- Duplicate locals, duplicate parameters, duplicate declarations in the same scope; shadowing allowed.
-- Type checking with internal exact integer values: arithmetic requires integers, ordering accepts two integers or two chars, equality accepts integers, chars, bools or compatible references; constant range checks for `int16`, `int32`, `uint16`, `uint32`; no implicit bool-to-int or int-to-char conversion.
-- Method calls: static receiver type resolves the member; argument count and types checked; upcasts allowed, downcasts rejected.
-- `break` / `continue` only inside loops; `return` only inside methods; `this` only inside methods and never assignable.
-- Definite assignment: reads of possibly unassigned locals rejected; branch joins intersect facts; loops conservatively assume zero iterations; parameters start assigned; field writes do not initialize locals.
-- Return coverage: every method body must return on every reachable normal exit.
+- Class names unique; a parent must be declared before its child (this rules out inheritance cycles); parents flattened before child fields are appended; duplicate field names rejected, including inherited ones; empty classes allowed.
+- An object declaration creates a fixed group of scalar slots, one per flattened field. The object entry itself has no slot. No `new`, no aliasing, no upcasting.
+- Whole-object assignment rejected; a bare object name is not a value; only `object.field` is a valid read or assignment target; unknown fields and member access on scalars rejected.
+- Scoped declarations with shadowing; duplicate names in one scope rejected; undeclared names rejected.
+- Definite initialization by slot ID: scalar and field slots start uninitialized on every declaration execution; assigning a field initializes only that field; reads of possibly uninitialized slots rejected. Branch joins intersect facts including the no-branch path; loops keep only entry facts; the for update is checked against the intersection of normally completing body paths and continue paths; switch conservatively keeps entry facts.
+- Type checking with internal checked signed 64-bit integers: arithmetic requires integers; ordering accepts two integers or two chars; equality also accepts bool pairs; conditions accept integer (zero is false) or bool; assignments enforce destination ranges; constant expressions with overflow, negation overflow, division overflow or a zero divisor are compile-time errors; no implicit char/bool-to-integer conversion.
+- switch: integer selector; case labels are nonnegative integer literals that fit signed 64-bit; duplicate numeric labels rejected (even `2` and `02`); at most one default and it is last; no fall-through.
+- break exits the nearest loop or switch and is illegal outside both; continue targets the nearest loop's update (for) or test (jabtak), ignoring intervening switches, and is illegal outside loops.
+- print(EX) accepts integer, char or bool and rejects everything else.
 
 ## Language quick reference
 
 | Construct | Citu notation |
 |---|---|
+| Types | `int16`, `int32`, `uint16`, `uint32`, `char` |
+| Declaration | `TYPE ID` |
+| Object declaration | `object ClassName var` |
+| Assignment / equality | `medalo` / `=` (single equals) |
 | While loop | `jabtak (EX) shuru ... khtm` |
 | Count-controlled loop | `for (AS ; EX ; AS) shuru ... khtm` |
 | Conditional chain | `agr (EX) ... wrna (EX) ... wrna_phir ...` |
-| Assignment | `medalo` |
-| Equality (comparison) | `=` (single equals) |
+| Selection | `switch (EX) shuru case 2: shuru ... khtm ... default: shuru ... khtm khtm` |
+| Loop control | `break`, `continue` |
+| Output | `print(EX)` |
 | Blocks | `shuru` / `khtm` |
-| Class / inheritance | `class Name extends Parent shuru ... khtm` |
-| Object type / allocation | `object Name ref` / `ref medalo new Name()` |
-| Method / receiver / result | `method TYPE ID(...)`, `this`, `return` |
-| Output | `print EX` |
+| Classes | `class Name [extends Parent] shuru <fields> khtm` |
+| Expressions | `+ - * /`, `not`, unary `-`, comparisons, `and`, `or` |

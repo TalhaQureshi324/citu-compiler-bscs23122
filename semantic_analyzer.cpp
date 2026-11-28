@@ -1,6 +1,7 @@
 #include "parser.h"
 #include <set>
 #include <cstdio>
+#include <climits>
 #include <stdexcept>
 
 struct Sym {
@@ -14,40 +15,32 @@ struct Scope {
 };
 struct FieldD {
     string name, type;
-    int owner, offset;
-};
-struct MethodD {
-    string name, ret;
-    vector<string> params;
-    int owner, slot;
+    int offset;
 };
 struct ClassD {
     string name;
     int parent;
     vector<FieldD> fields;
-    vector<MethodD> methods;
 };
 struct Ctx {
-    int classId;
-    string ret;
     int loopDepth;
-    bool inMethod;
-    string methodName;
+    int switchDepth;
 };
 struct Flow {
     set<int> facts;
     bool reachable;
 };
 
-static set<int> assigned;
-
 static vector<Sym> symbols;
 static vector<Scope> scopes;
 static vector<ClassD> classes;
 static vector<Node*> classNodes;
 static map<string, int> classIds;
+static map<int, vector<int> > objectFieldSyms;
 static vector<string> diags;
 static int symCount = 0, scopeCount = 0, curSlot = 0;
+static set<int> assigned;
+static vector<vector<set<int> > > continueStack;
 
 static void report(int line, const string& msg) {
     diags.push_back("Semantic error (line " + to_string(line) + "): " + msg);
@@ -59,9 +52,6 @@ static bool isIntType(const string& t) {
 static string internalType(const string& t) {
     if (isIntType(t)) return "integer";
     return t;
-}
-static bool isTruthy(const string& t) {
-    return t == "bool" || isIntType(t);
 }
 static bool rangeOk(const string& t, long long v) {
     if (t == "int16") return v >= -32768 && v <= 32767;
@@ -98,8 +88,13 @@ static bool constEval(Node* n, long long& out) {
         return true;
     }
     if (n->kind == "Unary" && n->text == "-") {
-        if (constEval(n->kids[0], out)) {
-            out = -out;
+        long long v;
+        if (constEval(n->kids[0], v)) {
+            if (v == LLONG_MIN) {
+                report(n->line, "negation overflows the signed 64-bit range");
+                return false;
+            }
+            out = -v;
             return true;
         }
         return false;
@@ -109,16 +104,36 @@ static bool constEval(Node* n, long long& out) {
         if (op == "+" || op == "-" || op == "*" || op == "/") {
             long long a, b;
             if (constEval(n->kids[0], a) && constEval(n->kids[1], b)) {
-                if (op == "+") out = a + b;
-                else if (op == "-") out = a - b;
-                else if (op == "*") out = a * b;
-                else {
-                    if (b == 0) {
-                        report(n->line, "division by constant zero");
+                if (op == "+") {
+                    if (__builtin_add_overflow(a, b, &out)) {
+                        report(n->line, "constant addition overflows the signed 64-bit range");
                         return false;
                     }
-                    out = a / b;
+                    return true;
                 }
+                if (op == "-") {
+                    if (__builtin_sub_overflow(a, b, &out)) {
+                        report(n->line, "constant subtraction overflows the signed 64-bit range");
+                        return false;
+                    }
+                    return true;
+                }
+                if (op == "*") {
+                    if (__builtin_mul_overflow(a, b, &out)) {
+                        report(n->line, "constant multiplication overflows the signed 64-bit range");
+                        return false;
+                    }
+                    return true;
+                }
+                if (b == 0) {
+                    report(n->line, "division by constant zero");
+                    return false;
+                }
+                if (a == LLONG_MIN && b == -1) {
+                    report(n->line, "division overflows the signed 64-bit range");
+                    return false;
+                }
+                out = a / b;
                 return true;
             }
         }
@@ -146,9 +161,8 @@ static int declare(int scopeIdx, const string& name, const string& kind, const s
     s.type = type;
     s.owner = owner;
     s.scope = scopeIdx;
-    s.slot = curSlot;
+    s.slot = -1;
     s.line = line;
-    curSlot++;
     scopes[scopeIdx].names[name] = s.id;
     symbols.push_back(s);
     return s.id;
@@ -161,149 +175,6 @@ static int lookup(int scopeIdx, const string& name) {
         s = scopes[s].parent;
     }
     return -1;
-}
-
-static int findField(int cid, const string& name, FieldD& out) {
-    for (int i = 0; i < (int)classes[cid].fields.size(); i++) {
-        if (classes[cid].fields[i].name == name) {
-            out = classes[cid].fields[i];
-            return i;
-        }
-    }
-    return -1;
-}
-static int findMethod(int cid, const string& name, MethodD& out) {
-    for (int i = 0; i < (int)classes[cid].methods.size(); i++) {
-        if (classes[cid].methods[i].name == name) {
-            out = classes[cid].methods[i];
-            return i;
-        }
-    }
-    return -1;
-}
-static bool hasFieldName(int cid, const string& name) {
-    FieldD tmp;
-    return findField(cid, name, tmp) != -1;
-}
-static bool hasMethodName(int cid, const string& name) {
-    MethodD tmp;
-    return findMethod(cid, name, tmp) != -1;
-}
-static vector<string> methodParams(Node* m) {
-    vector<string> p;
-    for (int i = 0; i < (int)m->kids.size(); i++) {
-        if (m->kids[i]->kind == "Param") p.push_back(m->kids[i]->type);
-    }
-    return p;
-}
-static bool objCompat(const string& src, const string& dst) {
-    if (classIds.find(src.substr(7)) == classIds.end()) return false;
-    if (classIds.find(dst.substr(7)) == classIds.end()) return false;
-    int s = classIds[src.substr(7)];
-    int d = classIds[dst.substr(7)];
-    int c = s;
-    while (c != -1) {
-        if (c == d) return true;
-        c = classes[c].parent;
-    }
-    return false;
-}
-
-static vector<int> classState;
-static MethodD makeMethod(Node* m, int owner, int slot) {
-    MethodD d;
-    d.name = m->text;
-    d.ret = m->type;
-    d.params = methodParams(m);
-    d.owner = owner;
-    d.slot = slot;
-    return d;
-}
-static bool layoutClass(int i) {
-    if (classState[i] == 2) return true;
-    if (classState[i] == 1) {
-        report(classNodes[i]->line, "inheritance cycle involving class '" + classes[i].name + "'");
-        return false;
-    }
-    classState[i] = 1;
-    bool ok = true;
-    if (classes[i].parent != -1) ok = layoutClass(classes[i].parent);
-    classState[i] = 2;
-    if (!ok) return false;
-    if (classes[i].parent != -1) {
-        classes[i].fields = classes[classes[i].parent].fields;
-        classes[i].methods = classes[classes[i].parent].methods;
-    }
-    Node* cn = classNodes[i];
-    for (int k = 0; k < (int)cn->kids.size(); k++) {
-        Node* m = cn->kids[k];
-        if (m->kind == "Field") {
-            if (hasFieldName(i, m->text) || hasMethodName(i, m->text)) {
-                report(m->line, "duplicate member or field hiding for '" + m->text + "' in class '" + classes[i].name + "'");
-                continue;
-            }
-            FieldD f;
-            f.name = m->text;
-            f.type = m->type;
-            f.owner = i;
-            f.offset = (int)classes[i].fields.size();
-            classes[i].fields.push_back(f);
-        }
-        else {
-            int mi = -1;
-            MethodD tmp;
-            for (int j = 0; j < (int)classes[i].methods.size(); j++) {
-                if (classes[i].methods[j].name == m->text) {
-                    mi = j;
-                    tmp = classes[i].methods[j];
-                    break;
-                }
-            }
-            if (mi != -1) {
-                if (tmp.ret != m->type || tmp.params != methodParams(m)) {
-                    report(m->line, "override of '" + m->text + "' must match the inherited signature");
-                    continue;
-                }
-                MethodD d = makeMethod(m, i, tmp.slot);
-                classes[i].methods[mi] = d;
-            }
-            else {
-                if (hasFieldName(i, m->text)) {
-                    report(m->line, "method '" + m->text + "' collides with a field in class '" + classes[i].name + "'");
-                    continue;
-                }
-                MethodD d = makeMethod(m, i, (int)classes[i].methods.size());
-                classes[i].methods.push_back(d);
-            }
-        }
-    }
-    for (int k = 0; k < (int)classes[i].fields.size(); k++) {
-        FieldD f = classes[i].fields[k];
-        Sym s;
-        s.id = symCount++;
-        s.name = f.name;
-        s.kind = "field";
-        s.type = f.type;
-        s.owner = "c" + to_string(i);
-        s.scope = -1;
-        s.slot = k;
-        s.line = classNodes[i]->line;
-        symbols.push_back(s);
-    }
-    for (int k = 0; k < (int)classes[i].methods.size(); k++) {
-        MethodD d = classes[i].methods[k];
-        Sym s;
-        s.id = symCount++;
-        s.name = d.name;
-        s.kind = "method";
-        s.type = d.ret;
-        s.owner = "c" + to_string(i);
-        s.scope = -1;
-        s.slot = d.slot;
-        s.line = classNodes[i]->line;
-        symbols.push_back(s);
-    }
-    return true;
 }
 
 static void collectClasses(Node* prog) {
@@ -327,13 +198,37 @@ static void collectClasses(Node* prog) {
         if (classIds.find(p) == classIds.end()) {
             report(classNodes[i]->line, "unknown parent class '" + p + "'");
         }
+        else if (classIds[p] >= i) {
+            report(classNodes[i]->line, "parent class '" + p + "' must be declared before '" + classNodes[i]->text + "'");
+        }
         else {
             classes[i].parent = classIds[p];
         }
     }
-    classState.assign(classes.size(), 0);
     for (int i = 0; i < (int)classes.size(); i++) {
-        layoutClass(i);
+        if (classes[i].parent != -1) {
+            classes[i].fields = classes[classes[i].parent].fields;
+        }
+        Node* cn = classNodes[i];
+        for (int k = 0; k < (int)cn->kids.size(); k++) {
+            Node* m = cn->kids[k];
+            bool dup = false;
+            for (int j = 0; j < (int)classes[i].fields.size(); j++) {
+                if (classes[i].fields[j].name == m->text) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                report(m->line, "duplicate field '" + m->text + "' in class '" + classes[i].name + "' (including inherited fields)");
+                continue;
+            }
+            FieldD f;
+            f.name = m->text;
+            f.type = m->type;
+            f.offset = (int)classes[i].fields.size();
+            classes[i].fields.push_back(f);
+        }
     }
 }
 
@@ -357,12 +252,7 @@ static bool checkAssign(const string& dst, const string& src, Node* value, int l
         if (src == "char") return true;
         if (src == "integer") report(line, "cannot assign integer to char, use a character literal");
         else if (src == "bool") report(line, "cannot assign bool to char");
-        else report(line, "cannot assign object reference to char");
-        return false;
-    }
-    if (dst.length() > 7 && dst.substr(0, 7) == "object:") {
-        if (src.length() > 7 && src.substr(0, 7) == "object:" && objCompat(src, dst)) return true;
-        report(line, "cannot assign " + src + " to " + dst + " (target type must be the same class or an ancestor)");
+        else report(line, "cannot assign " + src + " to " + dst);
         return false;
     }
     return true;
@@ -370,8 +260,47 @@ static bool checkAssign(const string& dst, const string& src, Node* value, int l
 
 static string checkExpr(Node* n, int scopeIdx, Ctx ctx);
 
+static int resolveMember(Node* n, int scopeIdx) {
+    int oid = lookup(scopeIdx, n->text);
+    if (oid == -1) {
+        report(n->line, "undeclared variable '" + n->text + "'");
+        return -1;
+    }
+    if (symbols[oid].kind != "object") {
+        report(n->line, "member access on non-object variable '" + n->text + "'");
+        return -1;
+    }
+    string cname = symbols[oid].type.substr(6);
+    map<string, int>::iterator cit = classIds.find(cname);
+    if (cit == classIds.end()) {
+        report(n->line, "unknown class '" + cname + "'");
+        return -1;
+    }
+    int cid = cit->second;
+    int idx = -1;
+    for (int i = 0; i < (int)classes[cid].fields.size(); i++) {
+        if (classes[cid].fields[i].name == n->type) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx == -1) {
+        report(n->line, "class '" + cname + "' has no field '" + n->type + "'");
+        return -1;
+    }
+    return objectFieldSyms[oid][idx];
+}
+
 static string checkExpr(Node* n, int scopeIdx, Ctx ctx) {
-    if (n->kind == "Int") return "integer";
+    if (n->kind == "Int") {
+        try {
+            stoll(n->text);
+        }
+        catch (...) {
+            report(n->line, "integer literal '" + n->text + "' does not fit in the signed 64-bit range");
+        }
+        return "integer";
+    }
     if (n->kind == "Char") return "char";
     if (n->kind == "Var") {
         int id = lookup(scopeIdx, n->text);
@@ -379,69 +308,22 @@ static string checkExpr(Node* n, int scopeIdx, Ctx ctx) {
             report(n->line, "undeclared variable '" + n->text + "'");
             return "error";
         }
-        if (symbols[id].kind == "var" && assigned.find(id) == assigned.end()) {
+        if (symbols[id].kind == "object") {
+            report(n->line, "bare object name '" + n->text + "' is not a value, use object.field");
+            return "error";
+        }
+        if (assigned.find(id) == assigned.end()) {
             report(n->line, "read of possibly unassigned variable '" + n->text + "'");
         }
         return internalType(symbols[id].type);
     }
-    if (n->kind == "This") {
-        if (!ctx.inMethod) {
-            report(n->line, "'this' used outside a method");
-            return "error";
+    if (n->kind == "Member") {
+        int fs = resolveMember(n, scopeIdx);
+        if (fs == -1) return "error";
+        if (assigned.find(fs) == assigned.end()) {
+            report(n->line, "read of possibly uninitialized field '" + n->text + "." + n->type + "'");
         }
-        return "object:" + classes[ctx.classId].name;
-    }
-    if (n->kind == "New") {
-        if (classIds.find(n->text) == classIds.end()) {
-            report(n->line, "unknown class '" + n->text + "'");
-            return "error";
-        }
-        return "object:" + n->text;
-    }
-    if (n->kind == "FieldAccess") {
-        string rt = checkExpr(n->kids[0], scopeIdx, ctx);
-        if (rt == "error") return "error";
-        if (rt.length() <= 7 || rt.substr(0, 7) != "object:") {
-            report(n->line, "member access on non-object value of type " + rt);
-            return "error";
-        }
-        string cname = rt.substr(7);
-        int cid = classIds[cname];
-        FieldD f;
-        if (findField(cid, n->text, f) == -1) {
-            string what = hasMethodName(cid, n->text) ? "method '" + n->text + "' cannot be used as a field" : "class '" + cname + "' has no field '" + n->text + "'";
-            report(n->line, what);
-            return "error";
-        }
-        return internalType(f.type);
-    }
-    if (n->kind == "Call") {
-        string rt = checkExpr(n->kids[0], scopeIdx, ctx);
-        if (rt == "error") return "error";
-        if (rt.length() <= 7 || rt.substr(0, 7) != "object:") {
-            report(n->line, "method call on non-object value of type " + rt);
-            return "error";
-        }
-        string cname = rt.substr(7);
-        int cid = classIds[cname];
-        MethodD m;
-        if (findMethod(cid, n->text, m) == -1) {
-            string what = hasFieldName(cid, n->text) ? "field '" + n->text + "' cannot be called" : "class '" + cname + "' has no method '" + n->text + "'";
-            report(n->line, what);
-            return "error";
-        }
-        vector<Node*> args;
-        for (int i = 1; i < (int)n->kids.size(); i++) args.push_back(n->kids[i]);
-        if (args.size() != m.params.size()) {
-            report(n->line, "wrong argument count for method '" + n->text + "': expected " + to_string(m.params.size()) + ", got " + to_string(args.size()));
-            for (int i = 0; i < (int)args.size(); i++) checkExpr(args[i], scopeIdx, ctx);
-            return internalType(m.ret);
-        }
-        for (int i = 0; i < (int)args.size(); i++) {
-            string at = checkExpr(args[i], scopeIdx, ctx);
-            checkAssign(m.params[i], at, args[i], args[i]->line);
-        }
-        return internalType(m.ret);
+        return internalType(symbols[fs].type);
     }
     if (n->kind == "Unary") {
         string t = checkExpr(n->kids[0], scopeIdx, ctx);
@@ -451,7 +333,7 @@ static string checkExpr(Node* n, int scopeIdx, Ctx ctx) {
             report(n->line, "unary '-' requires an integer operand, got " + t);
             return "error";
         }
-        if (isTruthy(t)) return "bool";
+        if (t == "bool" || t == "integer") return "bool";
         report(n->line, "'not' requires a bool or integer operand, got " + t);
         return "error";
     }
@@ -474,16 +356,11 @@ static string checkExpr(Node* n, int scopeIdx, Ctx ctx) {
             if (lt == "integer" && rt == "integer") return "bool";
             if (lt == "char" && rt == "char") return "bool";
             if (lt == "bool" && rt == "bool") return "bool";
-            if (lt.length() > 7 && lt.substr(0, 7) == "object:" && rt.length() > 7 && rt.substr(0, 7) == "object:") {
-                if (objCompat(lt, rt) || objCompat(rt, lt)) return "bool";
-                report(n->line, "incompatible reference comparison between " + lt + " and " + rt);
-                return "error";
-            }
             report(n->line, "cannot compare " + lt + " and " + rt + " with '" + op + "'");
             return "error";
         }
         if (op == "and" || op == "or") {
-            if (isTruthy(lt) && isTruthy(rt)) return "bool";
+            if ((lt == "bool" || lt == "integer") && (rt == "bool" || rt == "integer")) return "bool";
             report(n->line, "'" + op + "' requires bool or integer operands, got " + lt + " and " + rt);
             return "error";
         }
@@ -493,8 +370,8 @@ static string checkExpr(Node* n, int scopeIdx, Ctx ctx) {
 
 static void checkCond(Node* n, int scopeIdx, Ctx ctx) {
     string t = checkExpr(n, scopeIdx, ctx);
-    if (t != "error" && !isTruthy(t)) {
-        report(n->line, "condition must be bool or integer, got " + t);
+    if (t != "error" && t != "bool" && t != "integer") {
+        report(n->line, "condition must be integer or bool, got " + t);
     }
 }
 
@@ -505,15 +382,15 @@ static void checkAssignNode(Node* n, int scopeIdx, Ctx ctx, const Flow& in, Flow
     out = in;
     Node* tgt = n->kids[0];
     Node* val = n->kids[1];
-    if (tgt->kind == "This") {
-        report(n->line, "'this' is not assignable");
-        checkExpr(val, scopeIdx, ctx);
-        return;
-    }
     if (tgt->kind == "Var") {
         int id = lookup(scopeIdx, tgt->text);
         if (id == -1) {
             report(tgt->line, "undeclared variable '" + tgt->text + "'");
+            checkExpr(val, scopeIdx, ctx);
+            return;
+        }
+        if (symbols[id].kind == "object") {
+            report(n->line, "whole-object assignment to '" + tgt->text + "' is not allowed");
             checkExpr(val, scopeIdx, ctx);
             return;
         }
@@ -523,33 +400,46 @@ static void checkAssignNode(Node* n, int scopeIdx, Ctx ctx, const Flow& in, Flow
         }
         return;
     }
-    string rt = checkExpr(tgt->kids[0], scopeIdx, ctx);
+    int fs = resolveMember(tgt, scopeIdx);
     string vt = checkExpr(val, scopeIdx, ctx);
-    if (rt == "error" || vt == "error") return;
-    if (rt.length() <= 7 || rt.substr(0, 7) != "object:") {
-        report(n->line, "field assignment on non-object value of type " + rt);
-        return;
+    if (fs == -1) return;
+    if (checkAssign(symbols[fs].type, vt, val, n->line)) {
+        out.facts.insert(fs);
     }
-    int cid = classIds[rt.substr(7)];
-    FieldD f;
-    if (findField(cid, tgt->text, f) == -1) {
-        report(tgt->line, "class '" + rt.substr(7) + "' has no field '" + tgt->text + "'");
-        return;
-    }
-    checkAssign(f.type, vt, val, n->line);
 }
 
 static void checkStmt(Node* n, int scopeIdx, Ctx ctx, const Flow& in, Flow& out) {
     assigned = in.facts;
     out = in;
     if (n->kind == "Decl") {
-        if (n->type.length() > 7 && n->type.substr(0, 7) == "object:") {
-            string cname = n->type.substr(7);
-            if (classIds.find(cname) == classIds.end()) {
-                report(n->line, "unknown class '" + cname + "' in declaration of '" + n->text + "'");
+        int id = declare(scopeIdx, n->text, "scalar", n->type, "-", n->line);
+        if (id != -1) {
+            symbols[id].slot = curSlot++;
+            out.facts.erase(id);
+        }
+    }
+    else if (n->kind == "ObjectDecl") {
+        string cname = n->type;
+        if (classIds.find(cname) == classIds.end()) {
+            report(n->line, "unknown class '" + cname + "' in declaration of '" + n->text + "'");
+        }
+        int oid = declare(scopeIdx, n->text, "object", "class:" + cname, "-", n->line);
+        if (oid != -1) {
+            out.facts.erase(oid);
+            map<string, int>::iterator cit = classIds.find(cname);
+            if (cit != classIds.end()) {
+                vector<int> fieldIds;
+                int cid = cit->second;
+                for (int f = 0; f < (int)classes[cid].fields.size(); f++) {
+                    int fid = declare(scopeIdx, classes[cid].fields[f].name, "field", classes[cid].fields[f].type, "s" + to_string(oid), n->line);
+                    if (fid == -1) continue;
+                    symbols[fid].slot = curSlot++;
+                    fieldIds.push_back(fid);
+                    out.facts.erase(fid);
+                }
+                objectFieldSyms[oid] = fieldIds;
             }
         }
-        declare(scopeIdx, n->text, "var", n->type, ctx.inMethod ? ("c" + to_string(ctx.classId) + "." + ctx.methodName) : "main", n->line);
     }
     else if (n->kind == "Assign") {
         checkAssignNode(n, scopeIdx, ctx, in, out);
@@ -558,9 +448,11 @@ static void checkStmt(Node* n, int scopeIdx, Ctx ctx, const Flow& in, Flow& out)
         checkCond(n->kids[0], scopeIdx, ctx);
         Ctx bodyCtx = ctx;
         bodyCtx.loopDepth++;
+        continueStack.push_back(vector<set<int> >());
         Flow bin = in;
         Flow bout;
         checkBlock(n->kids[1], scopeIdx, bodyCtx, bin, bout);
+        continueStack.pop_back();
         out = in;
     }
     else if (n->kind == "For") {
@@ -570,11 +462,29 @@ static void checkStmt(Node* n, int scopeIdx, Ctx ctx, const Flow& in, Flow& out)
         checkCond(n->kids[1], scopeIdx, ctx);
         Ctx bodyCtx = ctx;
         bodyCtx.loopDepth++;
+        continueStack.push_back(vector<set<int> >());
         Flow bin = finit;
         Flow bout;
         checkBlock(n->kids[3], scopeIdx, bodyCtx, bin, bout);
-        Flow fupd;
-        checkAssignNode(n->kids[2], scopeIdx, ctx, finit, fupd);
+        vector<set<int> > conts = continueStack.back();
+        continueStack.pop_back();
+        vector<set<int> > paths;
+        if (bout.reachable) paths.push_back(bout.facts);
+        for (int c = 0; c < (int)conts.size(); c++) paths.push_back(conts[c]);
+        if (!paths.empty()) {
+            set<int> upd = paths[0];
+            for (int c = 1; c < (int)paths.size(); c++) {
+                for (set<int>::iterator it = upd.begin(); it != upd.end();) {
+                    if (paths[c].find(*it) == paths[c].end()) it = upd.erase(it);
+                    else ++it;
+                }
+            }
+            Flow fupd;
+            fupd.facts = upd;
+            fupd.reachable = true;
+            Flow fupdOut;
+            checkAssignNode(n->kids[2], scopeIdx, ctx, fupd, fupdOut);
+        }
         out = finit;
     }
     else if (n->kind == "If") {
@@ -611,26 +521,61 @@ static void checkStmt(Node* n, int scopeIdx, Ctx ctx, const Flow& in, Flow& out)
         }
         out.facts = inter;
     }
+    else if (n->kind == "Switch") {
+        assigned = in.facts;
+        string st = checkExpr(n->kids[0], scopeIdx, ctx);
+        if (st != "error" && st != "integer") {
+            report(n->kids[0]->line, "switch selector must be integer, got " + st);
+        }
+        Ctx caseCtx = ctx;
+        caseCtx.switchDepth++;
+        set<long long> seen;
+        for (int i = 1; i < (int)n->kids.size(); i++) {
+            Node* k = n->kids[i];
+            if (k->kind == "Case") {
+                bool ok = true;
+                long long v = 0;
+                try {
+                    v = stoll(k->kids[0]->text);
+                }
+                catch (...) {
+                    ok = false;
+                    report(k->kids[0]->line, "case label '" + k->kids[0]->text + "' does not fit in the signed 64-bit range");
+                }
+                if (ok && !seen.insert(v).second) {
+                    report(k->line, "duplicate case label '" + k->kids[0]->text + "'");
+                }
+                Flow bin = in;
+                Flow bout;
+                checkBlock(k->kids[1], scopeIdx, caseCtx, bin, bout);
+            }
+            else {
+                Flow bin = in;
+                Flow bout;
+                checkBlock(k, scopeIdx, caseCtx, bin, bout);
+            }
+        }
+        out = in;
+    }
     else if (n->kind == "Break") {
-        if (ctx.loopDepth == 0) report(n->line, "break outside a loop");
+        if (ctx.loopDepth == 0 && ctx.switchDepth == 0) report(n->line, "break outside a loop or switch");
         out.reachable = false;
     }
     else if (n->kind == "Continue") {
-        if (ctx.loopDepth == 0) report(n->line, "continue outside a loop");
-        out.reachable = false;
-    }
-    else if (n->kind == "Return") {
-        if (!ctx.inMethod) {
-            report(n->line, "return outside a method");
-            checkExpr(n->kids[0], scopeIdx, ctx);
-            return;
+        if (ctx.loopDepth == 0) {
+            report(n->line, "continue outside a loop");
         }
-        string vt = checkExpr(n->kids[0], scopeIdx, ctx);
-        checkAssign(ctx.ret, vt, n->kids[0], n->line);
+        else {
+            continueStack.back().push_back(in.facts);
+        }
         out.reachable = false;
     }
     else if (n->kind == "Print") {
-        checkExpr(n->kids[0], scopeIdx, ctx);
+        assigned = in.facts;
+        string t = checkExpr(n->kids[0], scopeIdx, ctx);
+        if (t != "error" && t != "integer" && t != "char" && t != "bool") {
+            report(n->line, "print requires integer, char or bool, got " + t);
+        }
         out = in;
     }
     else if (n->kind == "Block") {
@@ -649,63 +594,13 @@ static void checkBlock(Node* block, int parentScope, Ctx ctx, const Flow& in, Fl
     out = cur;
 }
 
-static bool definitelyReturns(Node* n) {
-    if (n->kind == "Return") return true;
-    if (n->kind == "Block") {
-        for (int i = 0; i < (int)n->kids.size(); i++) {
-            if (definitelyReturns(n->kids[i])) return true;
-        }
-        return false;
-    }
-    if (n->kind == "If") {
-        bool hasElse = false;
-        for (int i = 0; i < (int)n->kids.size(); i++) {
-            Node* k = n->kids[i];
-            if (k->kind == "Branch") {
-                if (!definitelyReturns(k->kids[1])) return false;
-            }
-            else if (k->kind == "Block") {
-                if (!definitelyReturns(k)) return false;
-                hasElse = true;
-            }
-        }
-        return hasElse;
-    }
-    return false;
-}
-
-static void checkMethod(Node* m, int cid) {
-    Ctx ctx;
-    ctx.classId = cid;
-    ctx.ret = m->type;
-    ctx.loopDepth = 0;
-    ctx.inMethod = true;
-    ctx.methodName = m->text;
-    int sc = newScope(-1);
-    curSlot = 0;
-    Flow in;
-    in.reachable = true;
-    for (int i = 0; i < (int)m->kids.size(); i++) {
-        Node* k = m->kids[i];
-        if (k->kind == "Param") {
-            int id = declare(sc, k->text, "param", k->type, "c" + to_string(cid) + "." + m->text, k->line);
-            if (id != -1) in.facts.insert(id);
-        }
-    }
-    Flow out;
-    checkBlock(m->kids[m->kids.size() - 1], sc, ctx, in, out);
-    if (!definitelyReturns(m->kids[m->kids.size() - 1])) {
-        report(m->line, "method '" + m->text + "' may finish without returning a value");
-    }
-}
-
 static void printSymbols() {
     cout << "SYMBOL TABLE" << endl;
     cout << "id  name       kind    type            scope  owner     slot  line" << endl;
     for (int i = 0; i < (int)symbols.size(); i++) {
         Sym s = symbols[i];
-        string sc = (s.scope == -1) ? "-" : ("scope" + to_string(s.scope));
-        printf("%-3d %-10s %-7s %-15s %-6s %-9s %-5d %d\n", s.id, s.name.c_str(), s.kind.c_str(), s.type.c_str(), sc.c_str(), s.owner.c_str(), s.slot, s.line);
+        string slot = (s.slot == -1) ? "-" : to_string(s.slot);
+        printf("%-3d %-10s %-7s %-15s %-6d %-9s %-5s %d\n", s.id, s.name.c_str(), s.kind.c_str(), s.type.c_str(), s.scope, s.owner.c_str(), slot.c_str(), s.line);
     }
 }
 
@@ -720,17 +615,6 @@ static void printClasses() {
         for (int j = 0; j < (int)classes[i].fields.size(); j++) {
             if (j > 0) cout << ", ";
             cout << classes[i].fields[j].name << ":" << classes[i].fields[j].type << "@" << classes[i].fields[j].offset;
-        }
-        cout << "] methods=[";
-        for (int j = 0; j < (int)classes[i].methods.size(); j++) {
-            if (j > 0) cout << ", ";
-            MethodD d = classes[i].methods[j];
-            cout << d.name << "(";
-            for (int p = 0; p < (int)d.params.size(); p++) {
-                if (p > 0) cout << ",";
-                cout << d.params[p];
-            }
-            cout << "):" << d.ret << "@v" << d.slot;
         }
         cout << "]" << endl;
     }
@@ -764,21 +648,10 @@ int main(int argc, char* argv[]) {
     }
     Node* ast = buildAst(root);
     collectClasses(ast);
-    for (int i = 0; i < (int)ast->kids.size(); i++) {
-        Node* k = ast->kids[i];
-        if (k->kind != "Class") continue;
-        for (int j = 0; j < (int)k->kids.size(); j++) {
-            if (k->kids[j]->kind == "Method") checkMethod(k->kids[j], classIds[k->text]);
-        }
-    }
     Ctx mainCtx;
-    mainCtx.classId = -1;
-    mainCtx.ret = "";
     mainCtx.loopDepth = 0;
-    mainCtx.inMethod = false;
-    mainCtx.methodName = "";
+    mainCtx.switchDepth = 0;
     int mainScope = newScope(-1);
-    curSlot = 0;
     Flow mainIn;
     mainIn.reachable = true;
     Flow mainOut;
