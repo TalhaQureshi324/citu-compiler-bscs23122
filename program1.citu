@@ -1,21 +1,15 @@
-uint16 i
-uint32 total
-int16 status
-char grade
-total medalo 0
-status medalo 0
-for (i medalo 1; i <= 5; i medalo i + 1) shuru
-    total medalo total + i
+class Dimensions shuru
+    int32 width
+    int32 height
 khtm
-agr (total = 15) shuru
-    status medalo 1
-    grade medalo 'A'
+class Rectangle extends Dimensions shuru
+    char label
 khtm
-wrna (total > 10) shuru
-    grade medalo 'B'
-khtm
-wrna_phir shuru
-    grade medalo 'C'
-khtm
-print total
-print grade
+object Rectangle room
+int32 area
+int32 perimeter
+room.width medalo 6
+room.height medalo 4
+room.label medalo 'R'
+area medalo room.width * room.height
+perimeter medalo 2 * (room.width + room.height)

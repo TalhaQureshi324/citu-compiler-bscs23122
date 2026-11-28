@@ -1,13 +1,16 @@
-class Counter shuru
-    int32 value
-    method int32 add(int32 amount) shuru
-        this.value medalo this.value + amount
-        return this.value
+uint16 batch
+uint16 i
+uint32 total
+batch medalo 1
+total medalo 0
+jabtak (batch <= 3) shuru
+    for (i medalo 1; i <= batch; i medalo i + 1) shuru
+        agr (i = 2 and batch > 1) shuru
+            total medalo total + i * 2
+        khtm
+        wrna_phir shuru
+            total medalo total + i
+        khtm
     khtm
+    batch medalo batch + 1
 khtm
-object Counter counter
-int32 result
-counter medalo new Counter()
-counter.value medalo 10
-result medalo counter.add(5)
-print result

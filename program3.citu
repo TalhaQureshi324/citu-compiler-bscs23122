@@ -1,21 +1,19 @@
-class Worker shuru
-    int32 rate
-    method int32 pay(int32 hours) shuru
-        return hours * this.rate
+int32 i
+for (i medalo 1; i <= 6; i medalo i + 1) shuru
+    switch (i) shuru
+        case 2: shuru
+            continue
+        khtm
+        case 4: shuru
+            print('B')
+            break
+        khtm
+        default: shuru
+            print(i)
+        khtm
     khtm
-khtm
-class Senior extends Worker shuru
-    int32 bonus
-    method int32 pay(int32 hours) shuru
-        return hours * this.rate + this.bonus
+    agr (i = 5) shuru
+        break
     khtm
+    print(0)
 khtm
-object Senior senior
-object Worker worker
-int32 result
-senior medalo new Senior()
-senior.bonus medalo 20
-worker medalo senior
-worker.rate medalo 10
-result medalo worker.pay(4)
-print result
