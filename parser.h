@@ -77,6 +77,7 @@ static vector<string> setX() {
 static vector<string> setA() {
     vector<string> v = setX();
     v.push_back("or");
+    v.push_back("and");
     return v;
 }
 static vector<string> setB() {
