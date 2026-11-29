@@ -7,12 +7,13 @@
 struct Node {
     int id;
     int line;
+    int symbolId;
     string kind;
     string text;
     string type;
     vector<Node*> kids;
-    Node(string k) { id = 0; line = 0; kind = k; }
-    Node(string k, string t) { id = 0; line = 0; kind = k; text = t; }
+    Node(string k) { id = 0; line = 0; symbolId = -1; kind = k; }
+    Node(string k, string t) { id = 0; line = 0; symbolId = -1; kind = k; text = t; }
 };
 
 struct PNode {

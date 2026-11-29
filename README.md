@@ -1,8 +1,8 @@
-# Citu Compiler — Lexer, Parser and Semantic Analyzer
+# Citu Compiler — Lexer, Parser, Semantic Analyzer and Code Generator
 
-Citu is a Roman Urdu-inspired, statically typed language with structured control flow, fixed-layout classes with single field inheritance, switch/case selection and simple output. This repository contains the complete front end, written entirely in C++ with rule and condition based code (no libraries, no generated code).
+Citu is a Roman Urdu-inspired, statically typed language with structured control flow, fixed-layout classes with single field inheritance, switch/case selection and simple output. This repository contains the complete front end plus the first code generation phase, written entirely in C++ with rule and condition based code (no libraries, no generated code).
 
-Everything follows the language specification in `Citu_Phase1_BSCS23122.docx`: a 79-production LL(1) grammar (39 nonterminals, 44 terminals including EOF, 333 predictive-table cells), its lexical rules and its semantic rules. Excluded by the spec and therefore rejected here: methods, dynamic allocation, aliasing, whole-object assignment, multiple inheritance, arrays, strings, floating point and input.
+Everything follows the language specification in `Citu_Phase1_BSCS23122.docx`: a 79-production LL(1) grammar (39 nonterminals, 44 terminals including EOF, 333 predictive-table cells), its lexical and semantic rules, and its three-address code contract (section 6.4). Excluded by the spec and therefore rejected here: methods, dynamic allocation, aliasing, whole-object assignment, multiple inheritance, arrays, strings, floating point and input.
 
 ## Files
 
@@ -10,7 +10,9 @@ Everything follows the language specification in `Citu_Phase1_BSCS23122.docx`: a
 - `lexer.cpp` — standalone lexical analyzer. Prints the full token table and stops at the first lexical error.
 - `parser.h` — AST definition, the complete 79-production grammar, the LL(1) predictive lookup table, the table-driven stack parser and parse tree to AST conversion. Member access is a single level only (`room.width`), so chained access such as `a.b.c` is a syntax error.
 - `parser.cpp` — standalone syntax analyzer. Prints the AST on success and stops at the first syntax error.
-- `semantic_analyzer.cpp` — full semantic analysis: class table with parent-first field flattening, scoped symbol table, object declarations bound to scalar field slots, exact-integer type checking, definite initialization tracking by slot ID, switch validation and print type checking.
+- `semantic.h` — shared Phase 3 analysis used by both front-end tools: class table with parent-first field flattening, scoped symbol table, object declarations bound to scalar field slots, exact-integer type checking, definite initialization tracking by slot ID, switch validation and print type checking. It also annotates AST declarations and references with their symbol IDs.
+- `semantic_analyzer.cpp` — standalone semantic analyzer. Prints the symbol table (kinds: scalar, object, field — object entries have no slot, fields are owned by their object), the class table with flattened field offsets, and all diagnostics.
+- `codegen.cpp` — Code Gen 1, a one-to-one (unoptimized) generator from the validated AST to three-address code exactly per the specification: operands `#N`, `#cN`, `#b0/#b1`, `sN`, `tN` (each declared once with `TEMP`) and `LN` labels; opcodes `DECL, MOV, ADD, SUB, MUL, DIV, NEG, NOT, EQ, NE, LT, LE, GT, GE, JZ, JNZ, JMP, LABEL, PRINT, HALT`. Loops lower to test/exit labels, `and`/`or` to conditional jumps with a boolean temporary assigned on every path, switch to selector capture plus per-case compare-and-jump with no fall-through, and break/continue to the nearest loop-or-switch exit and nearest loop's update/test respectively. If any earlier stage fails, diagnostics are reported and no code is generated.
 - `program1.citu`, `program2.citu`, `program3.citu` — the three specification example programs (classes and inheritance, loops and conditions, switch with break/continue and print).
 
 ## How to build
@@ -21,6 +23,7 @@ Each tool compiles standalone:
 g++ lexer.cpp -o lexer.exe
 g++ parser.cpp -o parser.exe
 g++ semantic_analyzer.cpp -o semantic_analyzer.exe
+g++ codegen.cpp -o codegen.exe
 ```
 
 ## How to run
@@ -29,7 +32,10 @@ g++ semantic_analyzer.cpp -o semantic_analyzer.exe
 lexer.exe program1.citu
 parser.exe program2.citu
 semantic_analyzer.exe program3.citu
+codegen.exe program1.citu ir1.tsv
 ```
+
+The code generator prints the TAC quadruples to the console and, when a second argument is given, writes them as a TSV file (`op, arg1, arg2, result` with `-` for unused fields), matching the `ir.tac` contract.
 
 The semantic analyzer prints the symbol table (kinds: scalar, object, field — object entries have no slot, fields are owned by their object), the class table with flattened field offsets, and all diagnostics, then reports whether analysis passed.
 
@@ -44,6 +50,25 @@ The semantic analyzer prints the symbol table (kinds: scalar, object, field — 
 - switch: integer selector; case labels are nonnegative integer literals that fit signed 64-bit; duplicate numeric labels rejected (even `2` and `02`); at most one default and it is last; no fall-through.
 - break exits the nearest loop or switch and is illegal outside both; continue targets the nearest loop's update (for) or test (jabtak), ignoring intervening switches, and is illegal outside loops.
 - print(EX) accepts integer, char or bool and rejects everything else.
+
+## Three-address code lowering (Code Gen 1, one-to-one)
+
+| Construct | Lowering |
+|---|---|
+| Scalar or field slot declaration | `DECL -,-,sN` (one per flattened field for an object declaration) |
+| Assignment / member store | evaluate RHS once, then `MOV value,-,sN` (constants store directly, e.g. `MOV #6,-,s1`) |
+| Member access | plain slot operand `sN` — no special instruction |
+| `+ - * /` | `ADD SUB MUL DIV arg1,arg2 → tN` |
+| Comparisons | `EQ NE LT LE GT GE arg1,arg2 → bool tN` |
+| Unary `-` / `not` | `NEG` / `NOT` |
+| `and` / `or` | conditional jumps; boolean temporary assigned on every path (short-circuit) |
+| `jabtak` | `Ltest:` cond; `JZ Lend`; body; `JMP Ltest`; `Lend:` |
+| `for` | init; `Ltest:` cond; `JZ Lend`; body; `Lupdate:` update; `JMP Ltest`; `Lend:` |
+| `agr / wrna / wrna_phir` | cond; `JZ Lnext`; body; `JMP Lend`; repeated per branch; optional fallback |
+| `switch` | selector captured in a temporary; per case `EQ` + `JNZ LcaseN`; bodies exit to `LswitchEnd`; no fall-through |
+| `break` / `continue` | `JMP` to nearest loop-or-switch exit / nearest loop's update or test, ignoring intervening switches |
+| `print(EX)` | evaluate, then `PRINT` |
+| end of program | `HALT` |
 
 ## Language quick reference
 
