@@ -16,7 +16,7 @@ static string sym(int id) {
 }
 
 static string pad(const string& s, int w) {
-    string r = s;
+    string r = s + ' ';
     while ((int)r.length() < w) r += ' ';
     return r;
 }

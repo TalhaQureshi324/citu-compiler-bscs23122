@@ -1,4 +1,4 @@
-# Citu Compiler — Lexer, Parser, Semantic Analyzer and Code Generator
+# Citu Compiler — Lexer, Parser, Semantic Analyzer, Code Generator and Optimizer
 
 Citu is a Roman Urdu-inspired, statically typed language with structured control flow, fixed-layout classes with single field inheritance, switch/case selection and simple output. This repository contains the complete front end plus the first code generation phase, written entirely in C++ with rule and condition based code (no libraries, no generated code).
 
@@ -13,6 +13,7 @@ Everything follows the language specification in `Citu_Phase1_BSCS23122.docx`: a
 - `semantic.h` — shared Phase 3 analysis used by both front-end tools: class table with parent-first field flattening, scoped symbol table, object declarations bound to scalar field slots, exact-integer type checking, definite initialization tracking by slot ID, switch validation and print type checking. It also annotates AST declarations and references with their symbol IDs.
 - `semantic_analyzer.cpp` — standalone semantic analyzer. Prints the symbol table (kinds: scalar, object, field — object entries have no slot, fields are owned by their object), the class table with flattened field offsets, and all diagnostics.
 - `codegen.cpp` — Code Gen 1, a one-to-one (unoptimized) generator from the validated AST to three-address code exactly per the specification: operands `#N`, `#cN`, `#b0/#b1`, `sN`, `tN` (each declared once with `TEMP`) and `LN` labels; opcodes `DECL, MOV, ADD, SUB, MUL, DIV, NEG, NOT, EQ, NE, LT, LE, GT, GE, JZ, JNZ, JMP, LABEL, PRINT, HALT`. Loops lower to test/exit labels, `and`/`or` to conditional jumps with a boolean temporary assigned on every path, switch to selector capture plus per-case compare-and-jump with no fall-through, and break/continue to the nearest loop-or-switch exit and nearest loop's update/test respectively. If any earlier stage fails, diagnostics are reported and no code is generated.
+- `optimizer.cpp` — Code Gen 2, reads `ir.tac` and writes `optimized.tac` in the same TSV format. Current passes (all strictly semantics-preserving): constant folding of arithmetic and negation on literal operands, block-local constant propagation, block-local copy propagation, and dead temporary elimination (an unused temporary is removed together with its `TEMP` declaration). Traps are preserved: division by constant zero, signed 64-bit overflow and negation overflow are never folded. All data-flow facts are restricted to basic blocks, so loop-carried values are never mis-propagated.
 - `program1.citu`, `program2.citu`, `program3.citu` — the three specification example programs (classes and inheritance, loops and conditions, switch with break/continue and print).
 
 ## How to build
@@ -24,6 +25,7 @@ g++ lexer.cpp -o lexer.exe
 g++ parser.cpp -o parser.exe
 g++ semantic_analyzer.cpp -o semantic_analyzer.exe
 g++ codegen.cpp -o codegen.exe
+g++ optimizer.cpp -o optimizer.exe
 ```
 
 ## How to run
@@ -33,9 +35,10 @@ lexer.exe program1.citu
 parser.exe program2.citu
 semantic_analyzer.exe program3.citu
 codegen.exe program1.citu ir1.tsv
+optimizer.exe ir1.tsv optimized1.tac
 ```
 
-The code generator prints the TAC quadruples to the console and, when a second argument is given, writes them as a TSV file (`op, arg1, arg2, result` with `-` for unused fields), matching the `ir.tac` contract.
+The code generator prints the TAC quadruples to the console and, when a second argument is given, writes them as a TSV file (`op, arg1, arg2, result` with `-` for unused fields), matching the `ir.tac` contract. The optimizer reads that file and writes `optimized.tac` (or the file named as its second argument) in the same format.
 
 The semantic analyzer prints the symbol table (kinds: scalar, object, field — object entries have no slot, fields are owned by their object), the class table with flattened field offsets, and all diagnostics, then reports whether analysis passed.
 
