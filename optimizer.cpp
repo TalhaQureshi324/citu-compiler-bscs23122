@@ -175,12 +175,123 @@ static void removeDeadTemps() {
     quads = next;
 }
 
+static bool removeUnreachable() {
+    vector<Quad> next;
+    bool changed = false;
+    bool skipping = false;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (!skipping) {
+            next.push_back(quads[i]);
+            if (quads[i].op == "JMP" || quads[i].op == "HALT") skipping = true;
+        }
+        else {
+            if (quads[i].op == "LABEL") {
+                next.push_back(quads[i]);
+                skipping = false;
+            }
+            else {
+                changed = true;
+            }
+        }
+    }
+    quads = next;
+    return changed;
+}
+
+static bool threadJumps() {
+    map<string, int> labelPos;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (quads[i].op == "LABEL") labelPos[quads[i].res] = i;
+    }
+    bool changed = false;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (!isJump(quads[i].op)) continue;
+        string dst = quads[i].res;
+        set<string> visited;
+        while (true) {
+            map<string, int>::iterator p = labelPos.find(dst);
+            if (p == labelPos.end()) break;
+            int li = p->second;
+            if (li + 1 >= (int)quads.size() || quads[li + 1].op != "JMP") break;
+            string nx = quads[li + 1].res;
+            if (nx == dst || visited.count(nx) || visited.count(dst)) break;
+            visited.insert(dst);
+            dst = nx;
+            changed = true;
+        }
+        quads[i].res = dst;
+    }
+    return changed;
+}
+
+static bool removeRedundantJumps() {
+    set<int> remove;
+    for (int i = 0; i + 1 < (int)quads.size(); i++) {
+        if (quads[i].op == "JMP" && quads[i + 1].op == "LABEL" && quads[i].res == quads[i + 1].res) {
+            remove.insert(i);
+        }
+    }
+    if (remove.empty()) return false;
+    vector<Quad> next;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (remove.find(i) == remove.end()) next.push_back(quads[i]);
+    }
+    quads = next;
+    return true;
+}
+
+static bool cleanupLabels() {
+    bool changed = false;
+    map<string, string> merge;
+    for (int i = 0; i + 1 < (int)quads.size(); i++) {
+        if (quads[i].op == "LABEL" && quads[i + 1].op == "LABEL") {
+            merge[quads[i].res] = quads[i + 1].res;
+        }
+    }
+    if (!merge.empty()) {
+        for (int i = 0; i < (int)quads.size(); i++) {
+            if (isJump(quads[i].op)) {
+                map<string, string>::iterator m = merge.find(quads[i].res);
+                if (m != merge.end()) {
+                    quads[i].res = m->second;
+                    changed = true;
+                }
+            }
+        }
+        vector<Quad> next;
+        for (int i = 0; i < (int)quads.size(); i++) {
+            bool drop = (quads[i].op == "LABEL") && (merge.find(quads[i].res) != merge.end()) && (i + 1 < (int)quads.size()) && (quads[i + 1].op == "LABEL");
+            if (!drop) next.push_back(quads[i]);
+            else changed = true;
+        }
+        quads = next;
+    }
+    map<string, int> refs;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (isJump(quads[i].op)) refs[quads[i].res]++;
+    }
+    vector<Quad> next;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (quads[i].op == "LABEL" && refs.find(quads[i].res) == refs.end()) {
+            changed = true;
+            continue;
+        }
+        next.push_back(quads[i]);
+    }
+    quads = next;
+    return changed;
+}
+
 static void optimize() {
-    for (int iter = 0; iter < 5; iter++) {
+    for (int iter = 0; iter < 10; iter++) {
         int before = (int)quads.size();
         foldAndPropagate();
         removeDeadTemps();
-        if ((int)quads.size() == before) break;
+        bool c1 = removeUnreachable();
+        bool c2 = threadJumps();
+        bool c3 = removeRedundantJumps();
+        bool c4 = cleanupLabels();
+        if ((int)quads.size() == before && !c1 && !c2 && !c3 && !c4) break;
     }
 }
 
