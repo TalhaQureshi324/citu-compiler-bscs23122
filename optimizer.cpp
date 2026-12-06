@@ -282,10 +282,163 @@ static bool cleanupLabels() {
     return changed;
 }
 
+static bool isValueDef(const Quad& q) {
+    return q.op != "TEMP" && q.op != "LABEL" && !isJump(q.op) && q.op != "HALT";
+}
+
+static map<string, vector<int> > collectDefs() {
+    map<string, vector<int> > defsOf;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (isValueDef(quads[i])) defsOf[quads[i].res].push_back(i);
+    }
+    return defsOf;
+}
+
+static void reachingDefs(const vector<int>& blockOf, const map<string, vector<int> >& defsOf, vector<set<int> >& blockIn) {
+    int maxB = 0;
+    for (int i = 0; i < (int)blockOf.size(); i++) {
+        if (blockOf[i] > maxB) maxB = blockOf[i];
+    }
+    vector<vector<int> > insns(maxB + 1);
+    for (int i = 0; i < (int)blockOf.size(); i++) {
+        insns[blockOf[i]].push_back(i);
+    }
+    map<string, int> labelBlock;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (quads[i].op == "LABEL") labelBlock[quads[i].res] = blockOf[i];
+    }
+    vector<set<int> > gen(maxB + 1);
+    vector<map<string, int> > exposed(maxB + 1);
+    vector<vector<int> > succ(maxB + 1);
+    for (int b = 1; b <= maxB; b++) {
+        for (int i = 0; i < (int)insns[b].size(); i++) {
+            int idx = insns[b][i];
+            if (isValueDef(quads[idx])) exposed[b][quads[idx].res] = idx;
+        }
+        for (map<string, int>::iterator it = exposed[b].begin(); it != exposed[b].end(); ++it) {
+            gen[b].insert(it->second);
+        }
+        Quad last = quads[insns[b].back()];
+        if (last.op == "JMP") {
+            map<string, int>::iterator lb = labelBlock.find(last.res);
+            if (lb != labelBlock.end()) succ[b].push_back(lb->second);
+        }
+        else if (last.op == "JZ" || last.op == "JNZ") {
+            map<string, int>::iterator lb = labelBlock.find(last.res);
+            if (lb != labelBlock.end()) succ[b].push_back(lb->second);
+            if (b + 1 <= maxB) succ[b].push_back(b + 1);
+        }
+        else if (last.op != "HALT") {
+            if (b + 1 <= maxB) succ[b].push_back(b + 1);
+        }
+    }
+    vector<set<int> > IN(maxB + 1), OUT(maxB + 1);
+    vector<set<int> > kill(maxB + 1);
+    vector<vector<int> > pred(maxB + 1);
+    for (int b = 1; b <= maxB; b++) {
+        set<string> targets;
+        for (map<string, int>::iterator it = exposed[b].begin(); it != exposed[b].end(); ++it) {
+            targets.insert(it->first);
+        }
+        for (set<string>::iterator td = targets.begin(); td != targets.end(); ++td) {
+            map<string, vector<int> >::const_iterator dl = defsOf.find(*td);
+            if (dl == defsOf.end()) continue;
+            for (int j = 0; j < (int)dl->second.size(); j++) {
+                if (gen[b].find(dl->second[j]) == gen[b].end()) kill[b].insert(dl->second[j]);
+            }
+        }
+        for (int s = 0; s < (int)succ[b].size(); s++) {
+            pred[succ[b][s]].push_back(b);
+        }
+    }
+    vector<int> work;
+    vector<bool> onWork(maxB + 1, true);
+    for (int b = 1; b <= maxB; b++) work.push_back(b);
+    int head = 0;
+    while (head < (int)work.size()) {
+        int b = work[head];
+        head++;
+        onWork[b] = false;
+        set<int> in;
+        for (int p = 0; p < (int)pred[b].size(); p++) {
+            for (set<int>::iterator it = OUT[pred[b][p]].begin(); it != OUT[pred[b][p]].end(); ++it) {
+                in.insert(*it);
+            }
+        }
+        IN[b] = in;
+        set<int> out = gen[b];
+        for (set<int>::iterator it = in.begin(); it != in.end(); ++it) {
+            if (kill[b].find(*it) == kill[b].end()) out.insert(*it);
+        }
+        if (out != OUT[b]) {
+            OUT[b] = out;
+            for (int s = 0; s < (int)succ[b].size(); s++) {
+                int t = succ[b][s];
+                if (!onWork[t]) {
+                    work.push_back(t);
+                    onWork[t] = true;
+                }
+            }
+        }
+    }
+    blockIn = IN;
+}
+
+static string globalSubst(const string& x, map<string, set<int> >& cur, int depth) {
+    string v = x;
+    while (depth < 8) {
+        if (!(isTemp(v) || isSymbol(v))) break;
+        map<string, set<int> >::iterator it = cur.find(v);
+        if (it == cur.end() || (int)it->second.size() != 1) break;
+        int d = *(it->second.begin());
+        if (quads[d].op != "MOV") break;
+        string src = quads[d].a1;
+        if (src == v) break;
+        if (src[0] != '#' && src[0] != 's' && src[0] != 't') break;
+        v = src;
+        depth++;
+    }
+    return v;
+}
+
+static void globalPropagate(const vector<int>& blockOf, const vector<set<int> >& blockIn) {
+    int maxB = 0;
+    for (int i = 0; i < (int)blockOf.size(); i++) {
+        if (blockOf[i] > maxB) maxB = blockOf[i];
+    }
+    vector<vector<int> > insns(maxB + 1);
+    for (int i = 0; i < (int)blockOf.size(); i++) {
+        insns[blockOf[i]].push_back(i);
+    }
+    for (int b = 1; b <= maxB; b++) {
+        map<string, set<int> > cur;
+        for (set<int>::iterator it = blockIn[b].begin(); it != blockIn[b].end(); ++it) {
+            cur[quads[*it].res].insert(*it);
+        }
+        for (int i = 0; i < (int)insns[b].size(); i++) {
+            int idx = insns[b][i];
+            Quad& q = quads[idx];
+            if (q.op == "TEMP" || q.op == "LABEL") continue;
+            q.a1 = globalSubst(q.a1, cur, 0);
+            q.a2 = globalSubst(q.a2, cur, 0);
+            if (isValueDef(q)) {
+                cur[q.res].clear();
+                cur[q.res].insert(idx);
+            }
+        }
+    }
+}
+
 static void optimize() {
     for (int iter = 0; iter < 10; iter++) {
         int before = (int)quads.size();
         foldAndPropagate();
+        vector<int> blockOf;
+        computeBlocks(blockOf);
+        map<string, vector<int> > defsOf = collectDefs();
+        vector<set<int> > blockIn;
+        reachingDefs(blockOf, defsOf, blockIn);
+        globalPropagate(blockOf, blockIn);
         removeDeadTemps();
         bool c1 = removeUnreachable();
         bool c2 = threadJumps();
