@@ -429,10 +429,103 @@ static void globalPropagate(const vector<int>& blockOf, const vector<set<int> >&
     }
 }
 
+static bool algebraicSimplify() {
+    bool changed = false;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        Quad& q = quads[i];
+        string op = q.op;
+        if (op == "ADD" || op == "SUB" || op == "MUL" || op == "DIV") {
+            long long a, b;
+            bool aLit = parseIntLiteral(q.a1, a);
+            bool bLit = parseIntLiteral(q.a2, b);
+            if ((op == "ADD" || op == "SUB") && bLit && b == 0) {
+                q.op = "MOV";
+                q.a2 = "-";
+                changed = true;
+                continue;
+            }
+            if (op == "ADD" && aLit && a == 0) {
+                q.op = "MOV";
+                q.a1 = q.a2;
+                q.a2 = "-";
+                changed = true;
+                continue;
+            }
+            if ((op == "MUL" || op == "DIV") && bLit && b == 1) {
+                q.op = "MOV";
+                q.a2 = "-";
+                changed = true;
+                continue;
+            }
+            if (op == "MUL" && aLit && a == 1) {
+                q.op = "MOV";
+                q.a1 = q.a2;
+                q.a2 = "-";
+                changed = true;
+                continue;
+            }
+            if (op == "MUL" && ((aLit && a == 0) || (bLit && b == 0))) {
+                q.op = "MOV";
+                q.a1 = "#0";
+                q.a2 = "-";
+                changed = true;
+                continue;
+            }
+            if (op == "SUB" && aLit && a == 0 && !bLit) {
+                q.op = "NEG";
+                q.a1 = q.a2;
+                q.a2 = "-";
+                changed = true;
+                continue;
+            }
+            if (op == "SUB" && !aLit && !bLit && q.a1 == q.a2) {
+                q.op = "MOV";
+                q.a1 = "#0";
+                q.a2 = "-";
+                changed = true;
+                continue;
+            }
+        }
+        else if (op == "EQ" || op == "NE" || op == "LT" || op == "LE" || op == "GT" || op == "GE") {
+            if (q.a1 == q.a2) {
+                bool isTrue = (op == "EQ" || op == "LE" || op == "GE");
+                q.op = "MOV";
+                q.a1 = isTrue ? "#b1" : "#b0";
+                q.a2 = "-";
+                changed = true;
+            }
+        }
+    }
+    return changed;
+}
+
+static bool foldConstantJumps() {
+    bool changed = false;
+    vector<Quad> next;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        Quad& q = quads[i];
+        if ((q.op == "JZ" || q.op == "JNZ") && (q.a1 == "#b0" || q.a1 == "#b1")) {
+            bool cond = (q.a1 == "#b1");
+            bool taken = (q.op == "JNZ") ? cond : !cond;
+            changed = true;
+            if (taken) {
+                q.op = "JMP";
+                q.a1 = "-";
+                next.push_back(q);
+            }
+            continue;
+        }
+        next.push_back(q);
+    }
+    quads = next;
+    return changed;
+}
+
 static void optimize() {
     for (int iter = 0; iter < 10; iter++) {
         int before = (int)quads.size();
         foldAndPropagate();
+        bool c0 = algebraicSimplify();
         vector<int> blockOf;
         computeBlocks(blockOf);
         map<string, vector<int> > defsOf = collectDefs();
@@ -444,7 +537,8 @@ static void optimize() {
         bool c2 = threadJumps();
         bool c3 = removeRedundantJumps();
         bool c4 = cleanupLabels();
-        if ((int)quads.size() == before && !c1 && !c2 && !c3 && !c4) break;
+        bool c5 = foldConstantJumps();
+        if ((int)quads.size() == before && !c0 && !c1 && !c2 && !c3 && !c4 && !c5) break;
     }
 }
 
