@@ -521,6 +521,62 @@ static bool foldConstantJumps() {
     return changed;
 }
 
+static bool isComputeOp(const string& op) {
+    return op == "ADD" || op == "SUB" || op == "MUL" || op == "DIV" || op == "NEG" || op == "NOT"
+        || op == "EQ" || op == "NE" || op == "LT" || op == "LE" || op == "GT" || op == "GE";
+}
+
+static string makeCseKey(string op, string a1, string a2) {
+    if ((op == "ADD" || op == "MUL" || op == "EQ" || op == "NE") && a2 < a1) {
+        string t = a1;
+        a1 = a2;
+        a2 = t;
+    }
+    else if (op == "LT" && a2 < a1) op = "GT";
+    else if (op == "GT" && a2 < a1) op = "LT";
+    else if (op == "LE" && a2 < a1) op = "GE";
+    else if (op == "GE" && a2 < a1) op = "LE";
+    return "\x01" + op + "\x01" + a1 + "\x01" + a2 + "\x01";
+}
+
+static bool cseLocal() {
+    vector<int> blockOf;
+    computeBlocks(blockOf);
+    bool changed = false;
+    int start = 0;
+    int total = (int)quads.size();
+    while (start < total) {
+        int end = start;
+        while (end < total && blockOf[end] == blockOf[start]) end++;
+        map<string, string> avail;
+        for (int i = start; i < end; i++) {
+            Quad& q = quads[i];
+            if (q.op == "TEMP" || q.op == "LABEL") continue;
+            for (map<string, string>::iterator it = avail.begin(); it != avail.end();) {
+                if (it->second == q.res || it->first.find("\x01" + q.res + "\x01") != string::npos) {
+                    it = avail.erase(it);
+                }
+                else ++it;
+            }
+            if (isComputeOp(q.op)) {
+                string key = makeCseKey(q.op, q.a1, q.a2);
+                map<string, string>::iterator it = avail.find(key);
+                if (it != avail.end()) {
+                    q.op = "MOV";
+                    q.a1 = it->second;
+                    q.a2 = "-";
+                    changed = true;
+                }
+                else {
+                    avail[key] = q.res;
+                }
+            }
+        }
+        start = end;
+    }
+    return changed;
+}
+
 static void optimize() {
     for (int iter = 0; iter < 10; iter++) {
         int before = (int)quads.size();
@@ -532,13 +588,14 @@ static void optimize() {
         vector<set<int> > blockIn;
         reachingDefs(blockOf, defsOf, blockIn);
         globalPropagate(blockOf, blockIn);
+        bool c6 = cseLocal();
         removeDeadTemps();
         bool c1 = removeUnreachable();
         bool c2 = threadJumps();
         bool c3 = removeRedundantJumps();
         bool c4 = cleanupLabels();
         bool c5 = foldConstantJumps();
-        if ((int)quads.size() == before && !c0 && !c1 && !c2 && !c3 && !c4 && !c5) break;
+        if ((int)quads.size() == before && !c0 && !c1 && !c2 && !c3 && !c4 && !c5 && !c6) break;
     }
 }
 
