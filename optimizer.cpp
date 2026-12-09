@@ -577,6 +577,71 @@ static bool cseLocal() {
     return changed;
 }
 
+static bool loopInvariantMotion() {
+    map<string, int> labelPos;
+    for (int i = 0; i < (int)quads.size(); i++) {
+        if (quads[i].op == "LABEL") labelPos[quads[i].res] = i;
+    }
+    for (int j = 0; j < (int)quads.size(); j++) {
+        if (quads[j].op != "JMP") continue;
+        map<string, int>::iterator lp = labelPos.find(quads[j].res);
+        if (lp == labelPos.end() || lp->second >= j) continue;
+        int h = lp->second;
+        vector<int> blockOf;
+        computeBlocks(blockOf);
+        int headerBlock = blockOf[h];
+        map<string, vector<int> > defsOf = collectDefs();
+        vector<int> hoist;
+        for (int i = h + 1; i < j; i++) {
+            if (blockOf[i] == headerBlock) continue;
+            Quad& q = quads[i];
+            if (!isComputeOp(q.op)) continue;
+            bool invariant = true;
+            string ops[2];
+            ops[0] = q.a1;
+            ops[1] = q.a2;
+            for (int k = 0; k < 2 && invariant; k++) {
+                if (!isTemp(ops[k]) && !isSymbol(ops[k])) continue;
+                map<string, vector<int> >::iterator d = defsOf.find(ops[k]);
+                if (d == defsOf.end()) continue;
+                for (int m = 0; m < (int)d->second.size(); m++) {
+                    if (d->second[m] > h && d->second[m] < j) {
+                        invariant = false;
+                        break;
+                    }
+                }
+            }
+            if (invariant && q.op != "DIV") hoist.push_back(i);
+        }
+        if (hoist.empty()) continue;
+        map<string, int> tempIdx;
+        for (int i = 0; i < (int)quads.size(); i++) {
+            if (quads[i].op == "TEMP") tempIdx[quads[i].res] = i;
+        }
+        set<int> move;
+        for (int k = 0; k < (int)hoist.size(); k++) {
+            move.insert(hoist[k]);
+            map<string, int>::iterator t = tempIdx.find(quads[hoist[k]].res);
+            if (t != tempIdx.end()) move.insert(t->second);
+        }
+        vector<Quad> next;
+        for (int i = 0; i < (int)quads.size(); i++) {
+            if (move.find(i) != move.end()) continue;
+            if (i == h) {
+                for (int k = 0; k < (int)hoist.size(); k++) {
+                    int ti = tempIdx[quads[hoist[k]].res];
+                    next.push_back(quads[ti]);
+                    next.push_back(quads[hoist[k]]);
+                }
+            }
+            next.push_back(quads[i]);
+        }
+        quads = next;
+        return true;
+    }
+    return false;
+}
+
 static void optimize() {
     for (int iter = 0; iter < 10; iter++) {
         int before = (int)quads.size();
@@ -595,7 +660,8 @@ static void optimize() {
         bool c3 = removeRedundantJumps();
         bool c4 = cleanupLabels();
         bool c5 = foldConstantJumps();
-        if ((int)quads.size() == before && !c0 && !c1 && !c2 && !c3 && !c4 && !c5 && !c6) break;
+        bool c7 = loopInvariantMotion();
+        if ((int)quads.size() == before && !c0 && !c1 && !c2 && !c3 && !c4 && !c5 && !c6 && !c7) break;
     }
 }
 
