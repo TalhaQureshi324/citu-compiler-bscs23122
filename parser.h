@@ -658,29 +658,33 @@ static Node* buildAst(PNode* root) {
     return prog;
 }
 
-static void printAst(Node* n, int depth) {
-    for (int i = 0; i < depth; i++) cout << "  ";
-    cout << n->kind;
+static void printAstTo(ostream& out, Node* n, int depth) {
+    for (int i = 0; i < depth; i++) out << "  ";
+    out << n->kind;
     if (n->kind == "Field" || n->kind == "Decl") {
-        cout << " " << n->text << " : " << n->type;
+        out << " " << n->text << " : " << n->type;
     }
     else if (n->kind == "ObjectDecl") {
-        cout << " " << n->text << " : " << n->type;
+        out << " " << n->text << " : " << n->type;
     }
     else if (n->kind == "Class") {
-        cout << " " << n->text;
-        if (n->type != "") cout << " extends " << n->type;
+        out << " " << n->text;
+        if (n->type != "") out << " extends " << n->type;
     }
     else if (n->kind == "Member") {
-        cout << " " << n->text << "." << n->type;
+        out << " " << n->text << "." << n->type;
     }
     else if (n->text != "") {
-        cout << " " << n->text;
+        out << " " << n->text;
     }
-    cout << endl;
+    out << endl;
     for (int i = 0; i < (int)n->kids.size(); i++) {
-        printAst(n->kids[i], depth + 1);
+        printAstTo(out, n->kids[i], depth + 1);
     }
+}
+
+static void printAst(Node* n, int depth) {
+    printAstTo(cout, n, depth);
 }
 
 #endif
