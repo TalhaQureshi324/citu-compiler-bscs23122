@@ -31,14 +31,13 @@ int main(int argc, char* argv[]) {
     cout << endl;
     cout << "AST:" << endl;
     printAst(ast, 0);
-    if (argc >= 3) {
-        ofstream outFile(argv[2]);
-        if (!outFile) {
-            cout << "Could not create output file: " << argv[2] << endl;
-            return 1;
-        }
-        printAstTo(outFile, ast, 0);
-        cout << "AST written to " << argv[2] << endl;
+    string outName = (argc >= 3) ? argv[2] : "ast.txt";
+    ofstream outFile(outName);
+    if (!outFile) {
+        cout << "Could not create output file: " << outName << endl;
+        return 1;
     }
+    printAstTo(outFile, ast, 0);
+    cout << "AST written to " << outName << endl;
     return 0;
 }

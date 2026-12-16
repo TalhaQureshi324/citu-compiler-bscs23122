@@ -252,17 +252,16 @@ int main(int argc, char* argv[]) {
     }
     cout << endl;
     cout << "Code generation completed: " << quadOp.size() << " quadruples." << endl;
-    if (argc >= 3) {
-        ofstream out(argv[2]);
-        if (!out) {
-            cout << "Could not create output file: " << argv[2] << endl;
-            return 1;
-        }
-        out << "op\targ1\targ2\tresult" << endl;
-        for (int i = 0; i < (int)quadOp.size(); i++) {
-            out << quadOp[i] << "\t" << quadA1[i] << "\t" << quadA2[i] << "\t" << quadRes[i] << endl;
-        }
-        cout << "TAC written to " << argv[2] << endl;
+    string outName = (argc >= 3) ? argv[2] : "ir.tac";
+    ofstream out(outName);
+    if (!out) {
+        cout << "Could not create output file: " << outName << endl;
+        return 1;
     }
+    out << "op\targ1\targ2\tresult" << endl;
+    for (int i = 0; i < (int)quadOp.size(); i++) {
+        out << quadOp[i] << "\t" << quadA1[i] << "\t" << quadA2[i] << "\t" << quadRes[i] << endl;
+    }
+    cout << "TAC written to " << outName << endl;
     return 0;
 }

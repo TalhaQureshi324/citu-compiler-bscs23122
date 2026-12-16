@@ -16,6 +16,7 @@ Everything follows the language specification in `Citu_Phase1_BSCS23122.docx`: a
 - `optimizer.cpp` — Code Gen 2 + Optimizer 1 + Optimizer 2, reads `ir.tac` and writes `optimized.tac` in the same TSV format. Passes (all strictly semantics-preserving, run to a fixpoint): constant folding of arithmetic and negation on literal operands; block-local constant and copy propagation; dead temporary elimination (an unused temporary is removed together with its `TEMP` declaration); unreachable code removal (statements between an unconditional jump and the next label); jump threading (jumps redirected through labels that jump again); redundant jump removal (a jump whose target label immediately follows it); dead and consecutive label cleanup (unreferenced labels removed, adjacent labels merged with references redirected); global data-flow propagation — a control-flow graph with a reaching-definitions worklist analysis drives cross-block copy and constant propagation, substituting any operand whose single reaching definition is a `MOV` from a constant, symbol or temporary; algebraic simplification (`x+0`, `0+x`, `x-0`, `x*1`, `1*x`, `x*0 → 0`, `x/1`, `0-x → NEG x`, `x-x → 0`, and self-comparisons such as `x=x → #b1`); constant branch folding (`JZ #b1` deleted, `JZ #b0` becomes `JMP`, and vice versa for `JNZ`); and block-level common subexpression elimination — repeated identical computations within a basic block are rewritten to copies of the first result, with commutative operand normalization for `ADD`/`MUL`/`EQ`/`NE`, relational normalization (`x<y` matches `y>x` via `LT`↔`GT`, `LE`↔`GE` swaps), and invalidation of any cached expression whose operands are redefined; and loop-invariant code motion — backward jumps identify loop regions (processed innermost-first), a computation inside a loop whose operands have no definitions within the loop region is hoisted to the loop preheader together with its `TEMP` declaration, with the loop header's condition and all `DIV` instructions excluded from hoisting. Traps are preserved: division by constant zero, signed 64-bit overflow and negation overflow are never folded, and `0/x` is never folded because the divisor may be zero at runtime. All local data-flow facts are restricted to basic blocks, and global facts are computed over the CFG with proper kill at redefinitions, so loop-carried values are never mis-propagated.
 - `exegen.cpp` — Exe Gen, the first stage of target generation. Reads `optimized.tac` and emits an object file (`CITU-OBJ 1`) containing a slot table (`SLOT sN scalar` / `SLOT tN temp`, scalars first) and a stack bytecode instruction stream translated one-to-one from the TAC: `DECL` for declarations, `PUSH_INT`/`PUSH_CHAR`/`PUSH_BOOL` plus `STORE` for assignments, `LOAD` for operand reads, `ADD SUB MUL DIV NEG NOT EQ NE LT LE GT GE` for computations, `JZ`/`JNZ`/`JMP` with symbolic label targets, `LABEL` pseudo-instructions marking branch positions, and `PRINT`/`HALT`. Binary operations push their left operand first so the stack contract (right operand popped first) holds.
 - `linker.cpp` — the second stage of target generation. Reads the object file and emits the final `program.bc` (`CITU-BC 1` header): assigns final slot indices to the slots actually referenced by instructions (scalars first, then temporaries, contiguous from zero; declared-but-unused slots are pruned), resolves symbolic labels to zero-based instruction indices (labels do not count as instructions), and patches `DECL`/`LOAD`/`STORE` operands to final slot numbers and `JZ`/`JNZ`/`JMP` targets to branch indices. Reports link errors for duplicate or undefined labels, undeclared slots, malformed records, and unknown slot types, and produces no `program.bc` on failure.
+- `asmgen.cpp` — assembly generation, the third stage of target generation. Reads `optimized.tac` and emits real **x86-64 NASM assembly** (`program.asm`) that assembles with `nasm -f win64` and links with `gcc` into a native executable. Scalars, fields and temporaries become quadword slots in `.bss`; TAC operations become `mov/add/sub/imul/cqo+idiv/neg/xor/cmp+setcc`; control flow becomes `test/jz/jnz/jmp` with real labels; `print` calls C's `printf` with the correct format per value type — integer `%lld`, char `%c`, bool `true/false` — using a store-based type inference over the TAC (`MOV #cN` marks a char slot, comparison results mark bool temps). The generated code follows the Windows x64 ABI (stack aligned to 16 bytes, 32-byte shadow space, `al = 0` for varargs) and returns 0 from `main`.
 - `program1.citu`, `program2.citu`, `program3.citu` — the three specification example programs (classes and inheritance, loops and conditions, switch with break/continue and print).
 
 ## How to build
@@ -30,18 +31,30 @@ g++ codegen.cpp -o codegen.exe
 g++ optimizer.cpp -o optimizer.exe
 g++ exegen.cpp -o exegen.exe
 g++ linker.cpp -o linker.exe
+g++ asmgen.cpp -o asmgen.exe
 ```
 
 ## How to run
 
+Every stage writes its artifact to a file (a second argument overrides the default name):
+
 ```cmd
-lexer.exe program1.citu
-parser.exe program2.citu
-semantic_analyzer.exe program3.citu
-codegen.exe program1.citu ir1.tsv
-optimizer.exe ir1.tsv optimized1.tac
-exegen.exe optimized1.tac program.obj
-linker.exe program.obj program.bc
+lexer.exe program1.citu                rem -> tokens.tsv
+parser.exe program1.citu               rem -> ast.txt
+semantic_analyzer.exe program1.citu    rem -> symbols.tsv
+codegen.exe program1.citu ir1.tac      rem -> ir1.tac (1-1 three-address code)
+optimizer.exe ir1.tac opt1.tac         rem -> opt1.tac (optimized TAC)
+exegen.exe opt1.tac prog1.obj          rem -> prog1.obj (stack bytecode)
+linker.exe prog1.obj prog1.bc          rem -> prog1.bc (linked executable image)
+asmgen.exe opt1.tac prog1.asm          rem -> prog1.asm (x86-64 assembly)
+```
+
+The generated assembly is real, runnable code:
+
+```cmd
+nasm -f win64 prog1.asm -o prog1_asm.obj
+gcc prog1_asm.obj -o prog1_native.exe
+prog1_native.exe
 ```
 
 The code generator prints the TAC quadruples to the console and, when a second argument is given, writes them as a TSV file (`op, arg1, arg2, result` with `-` for unused fields), matching the `ir.tac` contract. The optimizer reads that file and writes `optimized.tac` (or the file named as its second argument) in the same format.

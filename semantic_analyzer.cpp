@@ -58,20 +58,19 @@ int main(int argc, char* argv[]) {
     printSymbols();
     printClasses();
     cout << endl;
-    if (argc >= 3) {
-        ofstream symFile(argv[2]);
-        if (!symFile) {
-            cout << "Could not create output file: " << argv[2] << endl;
-            return 1;
-        }
-        symFile << "symbolId\tname\tkind\ttype\tscopeId\townerId\tslot\tline" << endl;
-        for (int i = 0; i < (int)symbols.size(); i++) {
-            Sym s = symbols[i];
-            string slot = (s.slot == -1) ? "-" : to_string(s.slot);
-            symFile << "s" << s.id << "\t" << s.name << "\t" << s.kind << "\t" << s.type << "\t" << s.scope << "\t" << s.owner << "\t" << slot << "\t" << s.line << endl;
-        }
-        cout << "Symbol table written to " << argv[2] << endl;
+    string outName = (argc >= 3) ? argv[2] : "symbols.tsv";
+    ofstream symFile(outName);
+    if (!symFile) {
+        cout << "Could not create output file: " << outName << endl;
+        return 1;
     }
+    symFile << "symbolId\tname\tkind\ttype\tscopeId\townerId\tslot\tline" << endl;
+    for (int i = 0; i < (int)symbols.size(); i++) {
+        Sym s = symbols[i];
+        string slot = (s.slot == -1) ? "-" : to_string(s.slot);
+        symFile << "s" << s.id << "\t" << s.name << "\t" << s.kind << "\t" << s.type << "\t" << s.scope << "\t" << s.owner << "\t" << slot << "\t" << s.line << endl;
+    }
+    cout << "Symbol table written to " << outName << endl;
     if (diags.empty()) {
         cout << "Semantic analysis passed." << endl;
     }
