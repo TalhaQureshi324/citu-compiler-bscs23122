@@ -57,6 +57,17 @@ gcc prog1_asm.obj -o prog1_native.exe
 prog1_native.exe
 ```
 
+## One-command pipeline runner
+
+`run_all.ps1` (or double-click `run_all.bat`) runs all eight stages on a source file and collects everything into a `results` folder — each stage's artifact (numbered: `1_tokens.tsv`, `2_ast.txt`, `3_symbols.tsv`, `4_ir.tac`, `5_optimized.tac`, `6_program.obj`, `7_program.bc`, `8_program.asm`), each stage's full console output as a numbered report file, and a `summary.txt` with status and per-stage timing. The pipeline stops at the first failing stage and says which one.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File run_all.ps1 program3.citu
+run_all.bat program1.citu
+```
+
+Results of Program 3 (last verified run): all 8 stages OK in ~1.2 s, and the generated assembly prints `1, 0, 3, 0, B, 0` then breaks at `i = 5` when executed — exactly the specification's expected output.
+
 The code generator prints the TAC quadruples to the console and, when a second argument is given, writes them as a TSV file (`op, arg1, arg2, result` with `-` for unused fields), matching the `ir.tac` contract. The optimizer reads that file and writes `optimized.tac` (or the file named as its second argument) in the same format.
 
 The semantic analyzer prints the symbol table (kinds: scalar, object, field — object entries have no slot, fields are owned by their object), the class table with flattened field offsets, and all diagnostics, then reports whether analysis passed.
