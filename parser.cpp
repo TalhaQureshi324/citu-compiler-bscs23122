@@ -29,6 +29,17 @@ int main(int argc, char* argv[]) {
     Node* ast = buildAst(root);
     cout << "Parsing accepted (" << tokens.size() << " tokens including EOF)." << endl;
     cout << endl;
+    cout << "PARSE TREE:" << endl;
+    printPTree(root);
+    ofstream ptFile("parse_tree.txt");
+    if (!ptFile) {
+        cout << "Could not create output file: parse_tree.txt" << endl;
+        return 1;
+    }
+    printPTreeTo(ptFile, root, 0);
+    cout << endl;
+    cout << "Parse tree written to parse_tree.txt" << endl;
+    cout << endl;
     cout << "AST:" << endl;
     printAst(ast, 0);
     string outName = (argc >= 3) ? argv[2] : "ast.txt";

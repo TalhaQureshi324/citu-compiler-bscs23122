@@ -20,8 +20,9 @@ struct PNode {
     string sym;
     string lex;
     int line;
+    int prod;
     vector<PNode*> kids;
-    PNode(string s) { sym = s; lex = ""; line = 0; }
+    PNode(string s) { sym = s; lex = ""; line = 0; prod = 0; }
 };
 
 static vector<string> LHS;
@@ -356,6 +357,7 @@ static PNode* parseTokens(vector<Token>& tokens, string& error, int& errLine, in
         if (rhs.empty()) {
             PNode* eps = new PNode("EPS");
             eps->line = (pos < n) ? tokens[pos].line : (n > 0 ? tokens[n - 1].line : 0);
+            nx->prod = it->second;
             nx->kids.push_back(eps);
             continue;
         }
@@ -365,12 +367,35 @@ static PNode* parseTokens(vector<Token>& tokens, string& error, int& errLine, in
             child->line = (pos < n) ? tokens[pos].line : (n > 0 ? tokens[n - 1].line : 0);
             children.push_back(child);
         }
+        nx->prod = it->second;
         nx->kids = children;
         for (int j = (int)rhs.size() - 1; j >= 0; j--) {
             stack.push_back(make_pair(rhs[j], children[j]));
         }
     }
     return NULL;
+}
+
+static void printPTreeTo(ostream& out, PNode* p, int depth) {
+    for (int i = 0; i < depth; i++) out << "  ";
+    if (p->sym == "EPS") {
+        out << "EPS" << endl;
+        return;
+    }
+    if (NONTERMS.find(p->sym) != NONTERMS.end()) {
+        out << p->sym << " [prod " << p->prod << "]" << endl;
+        for (int i = 0; i < (int)p->kids.size(); i++) {
+            printPTreeTo(out, p->kids[i], depth + 1);
+        }
+        return;
+    }
+    out << p->sym;
+    if (!p->lex.empty()) out << " \"" << p->lex << "\"";
+    out << endl;
+}
+
+static void printPTree(PNode* p) {
+    printPTreeTo(cout, p, 0);
 }
 
 static string convType(PNode* p) {
