@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Path $OutDir | Out-Null
 
 $stages = @(
     @{ Name = "Lexer";     Exe = "lexer.exe";             Args = @($Program, "$OutDir\1_tokens.tsv");                Report = "1_lexer_report.txt";    Artifact = "1_tokens.tsv" },
-    @{ Name = "Parser";    Exe = "parser.exe";            Args = @($Program, "$OutDir\2_ast.txt");                  Report = "2_parser_report.txt";   Artifact = "2_ast.txt" },
+    @{ Name = "Parser";    Exe = "parser.exe";            Args = @($Program, "$OutDir\2_ast.txt", "$OutDir\2_parse_tree.txt"); Report = "2_parser_report.txt";   Artifact = "2_ast.txt + 2_parse_tree.txt" },
     @{ Name = "Semantic";  Exe = "semantic_analyzer.exe"; Args = @($Program, "$OutDir\3_symbols.tsv");              Report = "3_semantic_report.txt"; Artifact = "3_symbols.tsv" },
     @{ Name = "Code Gen";  Exe = "codegen.exe";           Args = @($Program, "$OutDir\4_ir.tac");                   Report = "4_codegen_report.txt";  Artifact = "4_ir.tac" },
     @{ Name = "Optimizer"; Exe = "optimizer.exe";         Args = @("$OutDir\4_ir.tac", "$OutDir\5_optimized.tac");  Report = "5_optimizer_report.txt"; Artifact = "5_optimized.tac" },

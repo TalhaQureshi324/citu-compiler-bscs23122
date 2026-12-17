@@ -40,7 +40,7 @@ Every stage writes its artifact to a file (a second argument overrides the defau
 
 ```cmd
 lexer.exe program1.citu                rem -> tokens.tsv
-parser.exe program1.citu               rem -> ast.txt
+parser.exe program1.citu               rem -> ast.txt + parse_tree.txt
 semantic_analyzer.exe program1.citu    rem -> symbols.tsv
 codegen.exe program1.citu ir1.tac      rem -> ir1.tac (1-1 three-address code)
 optimizer.exe ir1.tac opt1.tac         rem -> opt1.tac (optimized TAC)

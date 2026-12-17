@@ -31,14 +31,15 @@ int main(int argc, char* argv[]) {
     cout << endl;
     cout << "PARSE TREE:" << endl;
     printPTree(root);
-    ofstream ptFile("parse_tree.txt");
+    string ptName = (argc >= 4) ? argv[3] : "parse_tree.txt";
+    ofstream ptFile(ptName);
     if (!ptFile) {
-        cout << "Could not create output file: parse_tree.txt" << endl;
+        cout << "Could not create output file: " << ptName << endl;
         return 1;
     }
     printPTreeTo(ptFile, root, 0);
     cout << endl;
-    cout << "Parse tree written to parse_tree.txt" << endl;
+    cout << "Parse tree written to " << ptName << endl;
     cout << endl;
     cout << "AST:" << endl;
     printAst(ast, 0);
